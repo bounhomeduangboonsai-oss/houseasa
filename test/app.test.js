@@ -268,6 +268,50 @@ test('ອຸປະກອນແຈ້ງເຕືອນຜູ້ດູແລ', as
   await push.toAdmin({ title: 't' }, 'f2'); assert.equal(got.length, 1, 'ປ່ຽນລະຫັດຜູ້ດູແລແລ້ວ ອຸປະກອນເກົ່າບໍ່ໄດ້ຮັບ');
   await push.removeAdmin({ type: 'web', endpoint: body.subscription.endpoint }); await push.toAdmin({ title: 't' }, 'f1'); assert.equal(got.length, 1);
 });
+test('ຂໍດ້ວຍສຽງ, ຈັບຄູ່ຮູບແບບ, ຂໍ້ຄວາມໃນແອັບ', async () => {
+  const WEBM = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), crypto.randomBytes(900 * 1024)]), voice = WEBM.toString('base64');
+  const h = await signup('sayer', 'Helper'), on = await signup('vonline', 'Volunteer'), off = await signup('voffline', 'Volunteer'), raw = await signup('vraw', 'Volunteer', false);
+  await ctx.db.update('Users', on.user.id, { HelpModes: 'Online' }); await ctx.db.update('Users', off.user.id, { HelpModes: 'Offline' });
+  const blank = { topic: '', details: '', originName: '', destName: '' };
+  assert.equal((await call('POST', '/requests', { token: h.token, body: newReq({ ...blank, mode: 'Offline' }) })).status, 400);
+  assert.equal((await call('POST', '/requests', { token: h.token, body: newReq({ ...blank, mode: 'Offline', voice: PNG.toString('base64') }) })).status, 400);
+  assert.equal((await call('POST', '/requests', { token: h.token, body: newReq({ originName: '', destName: '', mode: 'Offline' }) })).status, 400);
+  sent.length = 0;
+  const r = await ok('POST', '/requests', { token: h.token, body: newReq({ ...blank, mode: 'Online', voice }) });
+  assert.equal(r.voice, true); assert.equal(r.mode, 'Online');
+  const ids = sent.find((s) => s.to === 'helpers').ids; assert.ok(ids.includes(on.user.id) && !ids.includes(off.user.id) && !ids.includes(raw.user.id));
+  const audio = (t, p) => fetch(base + '/api' + p, { headers: { authorization: 'Bearer ' + t } });
+  const got = await audio(on.token, `/requests/${r.id}/voice`); assert.equal(got.headers.get('content-type'), 'audio/webm'); assert.deepEqual(Buffer.from(await got.arrayBuffer()), WEBM);
+  assert.equal((await audio(raw.token, `/requests/${r.id}/voice`)).status, 403);
+  const vid = (await ctx.db.find('Requests', r.id)).VoiceID; assert.equal((await fetch(base + '/files/' + vid)).status, 404); assert.ok(fs.docs.has('/Documents/' + vid + '_1'));
+  // ຂໍ້ຄວາມ
+  assert.equal((await call('GET', `/requests/${r.id}/messages`, { token: h.token })).status, 409);
+  await ok('POST', `/requests/${r.id}/accept`, { token: on.token });
+  sent.length = 0; await ok('POST', `/requests/${r.id}/messages`, { token: h.token, body: { text: 'ຄວາມລັບ 1' } });
+  assert.ok(sent.length === 1 && !JSON.stringify(sent).includes('ຄວາມລັບ'), 'ບໍ່ສົ່ງເນື້ອຫາໄປໜ້າຈໍລັອກ');
+  assert.equal((await ok('GET', '/requests/active', { token: on.token })).find((x) => x.id === r.id).unread, 1);
+  const vm = await ok('POST', `/requests/${r.id}/messages`, { token: on.token, body: { voice } });
+  const log = await ok('GET', `/requests/${r.id}/messages`, { token: on.token }); assert.deepEqual(log.messages.map((m) => [m.mine, m.voice]), [[false, false], [true, true]]);
+  assert.equal((await ok('GET', '/requests/' + r.id, { token: on.token })).unread, 0);
+  assert.equal((await audio(h.token, `/requests/${r.id}/messages/${vm.id}/voice`)).status, 200);
+  for (const t of [off.token, raw.token]) { assert.equal((await call('GET', `/requests/${r.id}/messages`, { token: t })).status, 403); assert.equal((await audio(t, `/requests/${r.id}/messages/${vm.id}/voice`)).status, 403); }
+  // ເຊື່ອງເບີໂທ
+  assert.ok((await ok('GET', `/requests/${r.id}/contact`, { token: on.token })).phone);
+  await ok('PATCH', '/me', { token: h.token, body: { hidePhone: true } }); assert.deepEqual(Object.keys(await ok('GET', `/requests/${r.id}/contact`, { token: on.token })), ['name', 'hidden']);
+  // ຜູ້ດູແລເຫັນຂໍ້ຄວາມສະເພາະເມື່ອມີລາຍງານ
+  await ok('POST', `/requests/${r.id}/report`, { token: h.token, body: { reason: 'ອື່ນໆ', detail: 'x' } });
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } }), rep = (await ok('GET', '/admin/reports', { token })).find((x) => x.open);
+  assert.deepEqual((await ok('GET', `/admin/reports/${rep.id}/messages`, { token })).map((m) => m.byReporter), [true, false]);
+  assert.equal((await audio(token, `/admin/reports/${rep.id}/messages/${vm.id}/voice`)).status, 200);
+  // ຄົນໃໝ່ບໍ່ເຫັນຂໍ້ຄວາມເກົ່າ
+  await ok('POST', `/requests/${r.id}/release`, { token: on.token }); await ok('POST', `/requests/${r.id}/accept`, { token: off.token });
+  assert.equal((await ok('GET', `/requests/${r.id}/messages`, { token: off.token })).messages.length, 0); assert.equal((await ok('GET', `/requests/${r.id}/messages`, { token: h.token })).messages.length, 0);
+  // ລຶບຕາມອາຍຸ: ລໍຖ້າລາຍງານປິດກ່ອນ ແລ້ວລຶບສຽງ ແລະ ຂໍ້ຄວາມນຳ
+  await ok('POST', `/requests/${r.id}/complete`, { token: off.token }); assert.equal((await call('POST', `/requests/${r.id}/messages`, { token: h.token, body: { text: 'x' } })).status, 409);
+  await ctx.db.update('Requests', r.id, { CompletedAt: '2020-01-01 00:00:00' }); await ctx.requests.purge(); assert.ok(await ctx.db.find('Requests', r.id));
+  await ok('POST', `/admin/reports/${rep.id}/close`, { token, body: {} }); await ctx.requests.purge();
+  assert.equal(await ctx.db.find('Requests', r.id), null); assert.ok(!(await ctx.db.all('Messages')).some((m) => m.RequestID === r.id)); assert.ok(![...fs.docs.keys()].some((k) => k.includes(vid)));
+});
 test('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອຖືກລັອກ', async () => {
   for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { body: { username: 'vol1', password: 'x' } });
   assert.equal((await call('POST', '/auth/login', { body: { username: 'vol1', password: 'password9' } })).status, 429);

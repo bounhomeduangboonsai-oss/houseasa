@@ -80,7 +80,9 @@ export function createBackup(ctx) {
         ...(!hasDoc && old.DocStatus === 'Pending' && { DocStatus: '', DocType: '' }) };
       if (cur) await db.update('Users', memberId, rec); else await db.insert('Users', rec, { id: old.ID });
     });
-    await putBack('Requests', tables.Requests.filter((r) => same(r.RequesterID, memberId)));
+    const rq = [];
+    for (const r of tables.Requests) if (same(r.RequesterID, memberId)) rq.push({ ...r, VoiceID: r.VoiceID && await files.readDocument(r.VoiceID) ? r.VoiceID : '' });   // ສຽງບໍ່ຢູ່ໃນຂໍ້ມູນສຳຮອງ
+    await putBack('Requests', rq);
     for (const r of await db.all('Requests')) if (same(r.VolunteerID, memberId)) await db.update('Requests', r.ID, { VolunteerName: old.FullName });
     const posts = by(await db.all('Posts'), 'ID');
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await putBack(t, tables[t].filter((x) => same(x.UserID, memberId) && posts.has(String(x.PostID))));

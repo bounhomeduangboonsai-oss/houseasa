@@ -21,8 +21,7 @@ export function createUsers(ctx) {
   }
   function image(b64, label, required) {
     if (!b64) { if (required) throw bad(`ກະລຸນາເລືອກ${label}`); return null; }
-    if (typeof b64 !== 'string') throw bad(`${label}ບໍ່ຖືກຕ້ອງ`);
-    const buf = Buffer.from(b64, 'base64'); files.check(buf, 'image'); return buf;
+    return files.fromBase64(b64, 'image', label);
   }
 
   /** ຄະແນນສະເລ່ຍຂອງທຸກຄົນ ແຍກຕາມບົດບາດ */
@@ -40,12 +39,14 @@ export function createUsers(ctx) {
   /** ຮັບວຽກໄດ້ບໍ: ອາສາສະໝັກຕ້ອງຜ່ານການກວດເອກະສານກ່ອນ (ຜູ້ດູແລປິດກົດນີ້ໄດ້) */
   const strict = async () => (await ctx.content.settings()).VerifyVolunteers === 'yes';
   const mayHelp = async (u) => u.UserType === 'Volunteer' && (verified(u) || !(await strict()));
-  async function helpers() { const all = !(await strict()); return (await db.all('Users')).filter((u) => u.UserType === 'Volunteer' && u.Status !== 'Suspended' && u.Status !== 'Deleted' && (all || verified(u))).map((u) => u.ID); }
+  async function helpers(mode) { const all = !(await strict()); return (await db.all('Users')).filter((u) => u.UserType === 'Volunteer' && u.Status !== 'Suspended' && u.Status !== 'Deleted' && (all || verified(u))).filter((u, i, list) => {
+    // ແຈ້ງສະເພາະຄົນທີ່ຊ່ວຍຮູບແບບນີ້ໄດ້; ຖ້າບໍ່ມີໃຜເລີຍ ໃຫ້ແຈ້ງທຸກຄົນ
+    const fits = (x) => !modesOf(x).length || modesOf(x).includes(mode); return !mode || fits(u) || !list.some(fits); }).map((u) => u.ID); }
   async function profile(u) {
     return {
       id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
       userType: u.UserType, photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
-      rating: (await ratingMap())(u), canHelp: await mayHelp(u), helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', documentNote: u.DocNote || '', helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
+      rating: (await ratingMap())(u), canHelp: await mayHelp(u), hidePhone: u.HidePhone === 'yes', helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', documentNote: u.DocNote || '', helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
     };
   }
 
@@ -131,6 +132,7 @@ export function createUsers(ctx) {
     if (body.phone !== undefined) patch.Phone = phone(body.phone);
     if (body.whatsapp !== undefined) patch.WhatsApp = phone(body.whatsapp, 'ເບີ WhatsApp', false) || patch.Phone || me.Phone;
     if (body.helpModes !== undefined) patch.HelpModes = helpModes(body.helpModes);
+    if (body.hidePhone !== undefined) patch.HidePhone = body.hidePhone === true ? 'yes' : '';
     if (body.photoUrl !== undefined) {
       if (body.photoUrl && !(await files.owned(body.photoUrl, 'u' + me.ID))) throw bad('ຮູບບໍ່ຖືກຕ້ອງ');
       patch.PhotoURL = body.photoUrl || '';
@@ -172,9 +174,10 @@ export function createUsers(ctx) {
     const reqs = await db.all('Requests');
     if (reqs.some((r) => r.Status === 'Accepted' && (same(r.VolunteerID, id) || same(r.RequesterID, id)))) throw conflict('ຍັງມີວຽກທີ່ກຳລັງດຳເນີນຢູ່ ກະລຸນາສຳເລັດ, ຄືນ ຫຼື ຍົກເລີກກ່ອນລຶບບັນຊີ');
     for (const r of reqs) {
-      if (same(r.RequesterID, id)) await db.remove('Requests', r.ID);
+      if (same(r.RequesterID, id)) await ctx.requests.drop(r);
       else if (same(r.VolunteerID, id)) await db.update('Requests', r.ID, { VolunteerName: 'ບັນຊີທີ່ລຶບແລ້ວ' });
     }
+    await ctx.chat.drop((m) => same(m.SenderID, id) || same(m.ToID, id));
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (x) => same(x.UserID, id));
     await files.drop(u.PhotoURL).catch(() => {});
     await files.dropDocument(u.DocID).catch(() => {});

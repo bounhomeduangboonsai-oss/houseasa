@@ -17,7 +17,8 @@ export function sniff(b) {
   if (a(0, 4) === 'RIFF' && a(8, 12) === 'WAVE') return 'audio/wav';
   if (a(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe6) === 0xe2)) return 'audio/mpeg';
   if (a(0, 4) === 'OggS') return 'audio/ogg';
-  if (a(4, 8) === 'ftyp' && /^(M4A |mp42|isom|M4B )/.test(a(8, 12))) return 'audio/mp4';
+  if (a(4, 8) === 'ftyp' && /^(M4A |M4B |mp4[12]|iso[m2-9])/.test(a(8, 12))) return 'audio/mp4';
+  if (b.length > 4 && b.readUInt32BE(0) === 0x1a45dfa3) return 'audio/webm';                 // ສຽງທີ່ອັດໃນ Chrome
   return '';
 }
 
@@ -41,8 +42,12 @@ export function createFiles({ db, now, cfg }) {
   }
   return {
     check,
-    async saveDocument(buf, owner) {
-      const mime = check(buf, 'image'), data = seal(buf), id = crypto.randomBytes(12).toString('hex'), parts = Math.ceil(data.length / CHUNK);
+    fromBase64(v, kind, label) {
+      if (typeof v !== 'string') throw bad(`${label}ບໍ່ຖືກຕ້ອງ`);
+      const buf = Buffer.from(v, 'base64'); check(buf, kind); return buf;
+    },
+    async saveDocument(buf, owner, kind = 'image') {
+      const mime = check(buf, kind), data = seal(buf), id = crypto.randomBytes(12).toString('hex'), parts = Math.ceil(data.length / CHUNK);
       for (let i = parts - 1; i >= 0; i--) {
         const part = data.subarray(i * CHUNK, (i + 1) * CHUNK);
         await be.create('Documents', i ? `${id}_${i}` : id, i ? { Data: part } : { Mime: mime, Parts: parts, Owner: String(owner), CreatedAt: now(), Data: part });

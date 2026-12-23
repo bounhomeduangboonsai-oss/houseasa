@@ -1,4 +1,5 @@
 import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_TYPES, DOC_STATUS, verifiedTag, toBase64 } from './lib.js';
+import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
 import { enablePush, disablePush, pushState, isNative } from './push.js';
 
 const root = $('#root');
@@ -9,16 +10,18 @@ const volunteer = () => S.me?.userType === 'Volunteer';
 // ---------- ສ່ວນປະກອບສະເພາະຂອງແອັບ ----------
 /** ເສັ້ນຝ້າຍ: ຜູກຕົ້ນທາງກັບປາຍທາງ */
 const mapLink = (p) => p.url && html` <a class="map" href="${p.url}" target="_blank" rel="noopener noreferrer">${icon('map')}ແຜນທີ່<span class="sr"> ຂອງ ${p.name}</span></a>`;
-const route = (r, links = false) => html`<ul class="route"><li><span class="sr">ຕົ້ນທາງ: </span>${r.origin.name}${links && mapLink(r.origin)}</li><li><span class="sr">ປາຍທາງ: </span>${r.dest.name}${links && mapLink(r.dest)}</li></ul>`;
+const route = (r, links = false) => (r.origin.name || r.dest.name) && html`<ul class="route"><li><span class="sr">ຕົ້ນທາງ: </span>${r.origin.name}${links && mapLink(r.origin)}</li><li><span class="sr">ປາຍທາງ: </span>${r.dest.name}${links && mapLink(r.dest)}</li></ul>`;
 const STEPS = ['ສົ່ງຄຳຂໍ', 'ມີຄົນຮັບ', 'ສຳເລັດ'];
 const progress = (r) => {
   if (r.status === 'cancelled') return html`<p class="cancelled">${icon('ban')}ຄຳຂໍນີ້ຖືກຍົກເລີກແລ້ວ</p>`;
   const at = { pending: 0, accepted: 1, completed: 2 }[r.status];
   return html`<ol class="steps" aria-label="ຄວາມຄືບໜ້າ">${STEPS.map((s, i) => html`<li class="${i <= at ? 'done' : ''}"${i === at && html` aria-current="step"`}>${s}</li>`)}</ol>`;
 };
+const modeTag = (r) => html`<span class="mode">${icon(r.mode === 'Online' ? 'phone' : 'map')}${modeText([r.mode])}</span>`;
 const when = (r) => `${dayText(r.date)} ${r.time}`;
 const card = (r, who) => html`<li><a class="card req ${r.status}" id="r-${r.id}" href="#/request/${r.id}">
   <span class="req-top"><strong>${r.topic}</strong>${who !== 'none' && badge(r.status)}</span>
+  <span class="soft">${modeTag(r)}${r.voice && html` ${icon('sound')}ມີສຽງ`}</span>${r.unread > 0 && html`<span class="new-msg">${icon('chat')}ຂໍ້ຄວາມໃໝ່ ${r.unread}</span>`}
   ${route(r)}
   <span class="req-foot"><span>${icon('clock')}${when(r)}</span>${who === 'none' ? html`<span class="soft">${ago(r.updatedAt)}</span>` : html`<span class="soft">${who === 'requester' ? (r.volunteer ? r.volunteer.name : 'ຍັງບໍ່ມີອາສາສະໝັກ') : r.requester.name}</span>`}</span></a></li>`;
 const rateCard = (r) => html`<li><a class="card due" id="d-${r.id}" href="#/rate/${r.id}">${icon('star')}<span><strong>ໃຫ້ຄະແນນ ${r.other.name}</strong><span class="soft">${r.topic}</span></span>${icon('next')}</a></li>`;
@@ -31,6 +34,14 @@ const postBar = (p) => html`<div class="bar"><button type="button" class="quiet 
 const back = (to, label) => html`<a class="back" href="${to}">${icon('back')}${label}</a>`;
 const REASONS = ['ຮູ້ສຶກບໍ່ປອດໄພ', 'ເວົ້າ ຫຼື ເຮັດບໍ່ສຸພາບ', 'ຂໍເງິນ ຫຼື ຫຼອກລວງ', 'ບໍ່ມາຕາມນັດ', 'ອື່ນໆ'];
 /** ອາສາສະໝັກທີ່ຍັງບໍ່ຜ່ານການກວດເອກະສານ */
+const bubble = (id, name, x) => html`<li class="${x.mine ? 'mine' : ''}" data-id="${x.id}"><strong class="sr">${x.mine ? 'ທ່ານ' : name}: </strong>${x.voice ? player(`/requests/${id}/messages/${x.id}/voice`, x.mine ? 'ຂອງທ່ານ' : 'ຈາກ ' + name) : html`<p class="pre">${linkify(x.text)}</p>`}<span class="soft">${ago(x.createdAt)}</span></li>`;
+/** ອັດສຽງແລ້ວ ຫຼື ຊ່ວຍທາງອອນລາຍ: ບໍ່ບັງຄັບຊ່ອງທີ່ບໍ່ຈຳເປັນ */
+function requestNeeds() {
+  const f = $('form[data-form=request]'); if (!f) return; const voice = !!voiceTake(), online = f.elements.mode.value === 'Online';
+  for (const k of ['topic', 'details']) f.elements[k].required = !voice;
+  for (const k of ['originName', 'destName']) f.elements[k].required = !voice && !online;
+  $$('.place', f).forEach((p) => { p.hidden = online; });
+}
 const waitVerify = () => {
   const st = S.me.documentStatus;
   return html`<div class="nudge">${icon('shield')}<p><strong>${st === 'Pending' ? 'ຜູ້ດູແລກຳລັງກວດເອກະສານຂອງທ່ານ' : st === 'Rejected' ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ' : 'ກະລຸນາສົ່ງເອກະສານອ້າງອີງກ່ອນ'}</strong><br>ເພື່ອຄວາມປອດໄພຂອງຜູ້ຂໍ ທ່ານຈະເບິ່ງ ແລະ ຮັບຄຳຂໍໄດ້ຫຼັງຈາກຜ່ານການກວດ.${st === 'Pending' && ' ພວກເຮົາຈະແຈ້ງທ່ານ.'}</p>${st !== 'Pending' && html`<a class="btn small" href="#/document">ສົ່ງເອກະສານ</a>`}</div>`;
@@ -112,11 +123,12 @@ const views = {
     const live = r.status === 'pending' || r.status === 'accepted';
     return { title: r.topic, live: ['requests', 'mine'], body: html`${back('#/requests', 'ກັບຄືນ')}<h1 tabindex="-1">${r.topic}</h1>
       ${progress(r)}
-      <dl class="facts"><div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${when(r)}</dd></div></dl>
+      <dl class="facts"><div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${when(r)}</dd></div><div><dt>${icon('hand')}ຮູບແບບ</dt><dd>${modeText([r.mode])}</dd></div></dl>
       ${route(r, true)}
-      <h2>ລາຍລະອຽດ</h2><p class="pre">${linkify(r.details)}</p>
+      <h2>ລາຍລະອຽດ</h2>${r.voice && player(`/requests/${r.id}/voice`, 'ທີ່ຜູ້ຂໍອັດໄວ້')}${r.details && html`<p class="pre">${linkify(r.details)}</p>`}
       <h2>${r.role === 'requester' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍ'}</h2>
       ${other ? html`<div class="person">${avatar(other.photoUrl)}<div><strong>${other.name}</strong>${r.role !== 'requester' && html`<span class="soft">ອາຍຸ ${r.age} ປີ, ${r.gender}</span>`}${stars(other.rating)}${verifiedTag(other)}${other.helpModes.length > 0 && html`<span class="soft">ຮູບແບບການຊ່ວຍເຫຼືອ: ${modeText(other.helpModes)}</span>`}</div></div>` : html`<p class="quietbox">ກຳລັງລໍຖ້າອາສາສະໝັກ. ທ່ານຈະໄດ້ຮັບແຈ້ງເຕືອນເມື່ອມີຄົນຮັບ.</p>`}
+      ${other && r.role !== 'viewer' && r.status !== 'cancelled' && html`<p><a class="btn${r.unread > 0 ? ' primary' : ''}" id="chat-${r.id}" href="#/chat/${r.id}">${icon('chat')}ຂໍ້ຄວາມໃນແອັບ${r.unread > 0 && ` (${r.unread} ໃໝ່)`}</a></p>`}
       ${live && other && html`<div id="contact" class="contact"></div>`}
       <div class="actions sticky">
         ${r.role === 'viewer' && html`<button type="button" class="btn primary big" data-do="accept" data-id="${r.id}">${icon('hand')}ຮັບຊ່ວຍເຫຼືອ</button>`}
@@ -128,6 +140,7 @@ const views = {
     after: async () => {
       const box = $('#contact'); if (!box) return;
       const c = await api('GET', `/requests/${id}/contact`).catch(() => null);
+      if (c?.hidden && box.isConnected) { box.innerHTML = html`<p class="soft">${c.name} ບໍ່ໄດ້ເປີດເຜີຍເບີໂທ.${r.role === 'viewer' ? ' ຮັບຄຳຂໍແລ້ວ ຈຶ່ງສົ່ງຂໍ້ຄວາມຫາກັນໄດ້.' : ' ກະລຸນາໃຊ້ຂໍ້ຄວາມໃນແອັບ.'}</p>`; return; }
       if (c && box.isConnected) box.innerHTML = html`<a class="btn" id="tel" href="tel:${c.tel}">${icon('phone')}ໂທ ${c.phone}</a><a class="btn" id="wa" href="https://wa.me/${c.whatsapp}" target="_blank" rel="noopener noreferrer">${icon('chat')}WhatsApp</a>`;
     } };
   },
@@ -136,17 +149,26 @@ const views = {
     const place = (k, l) => html`<fieldset class="place"><legend>${l}</legend>${field(k + 'Name', 'ຊື່ສະຖານທີ່', { maxlength: 200 })}${field(k + 'Url', 'ລິ້ງແຜນທີ່', { type: 'url', required: false, placeholder: 'https://maps.app.goo.gl/…' })}
       <button type="button" class="btn small" data-do="locate" data-for="f-${k}Url">${icon('locate')}ໃຊ້ຕຳແໜ່ງປັດຈຸບັນ</button></fieldset>`;
     return { title: 'ຂໍຄວາມຊ່ວຍເຫຼືອ', body: html`${back('#/', 'ໜ້າຫຼັກ')}<h1 tabindex="-1">ຂໍຄວາມຊ່ວຍເຫຼືອ</h1><form class="stack" data-form="request">
+      ${canRecord() && html`<section class="say" aria-labelledby="say-h"><h2 id="say-h">ເວົ້າແທນການພິມ</h2>${recorder('ບອກວ່າຕ້ອງການຫຍັງ ແລະ ຢູ່ໃສ. ຫຼັງຈາກອັດແລ້ວ ເລືອກພຽງຮູບແບບ, ວັນທີ ແລະ ເວລາ. ສູງສຸດ 2 ນາທີ.')}</section>`}
+      ${choice('mode', 'ຮູບແບບການຊ່ວຍເຫຼືອ', MODES.map(([v, l, d]) => [v, `${l}: ${d}`]), m.helpModes.length === 1 ? m.helpModes[0] : '')}
       <div>${field('topic', 'ຕ້ອງການໃຫ້ຊ່ວຍຫຍັງ', { maxlength: 120 })}<div class="chips" role="group" aria-label="ຫົວຂໍ້ທີ່ໃຊ້ເລື້ອຍ">${topics.map((t) => html`<button type="button" data-do="topic">${t}</button>`)}</div></div>
       ${field('details', 'ລາຍລະອຽດ', { type: 'textarea', rows: 4, maxlength: 1500, hint: 'ບອກສິ່ງທີ່ອາສາສະໝັກຄວນຮູ້ ເຊັ່ນ ໃຊ້ລໍ້ເລື່ອນ, ເບິ່ງບໍ່ເຫັນ, ມີເຄື່ອງໜັກ' })}
       <div class="pair">${field('date', 'ວັນທີ', { type: 'date', min: laoToday(), value: laoToday() })}${field('time', 'ເວລາ', { type: 'time' })}</div>
       ${place('origin', 'ຕົ້ນທາງ')}${place('dest', 'ປາຍທາງ')}
       <details class="policy"><summary>ຜູ້ທີ່ຕ້ອງການຄວາມຊ່ວຍເຫຼືອ: ${m.fullName}, ${m.age} ປີ</summary><p>ແກ້ໄຂໄດ້ ຖ້າທ່ານຂໍແທນຄົນອື່ນ.</p>${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { value: m.fullName, maxlength: 100 })}${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, value: m.age })}${choice('gender', 'ເພດ', GENDERS, m.gender)}</details>
-      <p class="hint">ອາສາສະໝັກຈະເຫັນຊື່, ອາຍຸ ແລະ ເບີໂທຂອງທ່ານ ເພື່ອຕິດຕໍ່ຫາ.</p>
-      <p class="form-error" role="alert"></p><button class="btn orange big">ສົ່ງຄຳຂໍ</button></form>` };
+      <p class="hint">${m.hidePhone ? 'ອາສາສະໝັກຈະເຫັນຊື່ ແລະ ອາຍຸ ແຕ່ບໍ່ເຫັນເບີໂທຂອງທ່ານ.' : 'ອາສາສະໝັກຈະເຫັນຊື່, ອາຍຸ ແລະ ເບີໂທຂອງທ່ານ ເພື່ອຕິດຕໍ່ຫາ. ຖ້າບໍ່ຢາກໃຫ້ເບີໂທ ປິດໄດ້ໃນ ຂ້ອຍ, ແກ້ໄຂໂປຣໄຟລ໌.'}</p>
+      <p class="form-error" role="alert"></p><button class="btn orange big">ສົ່ງຄຳຂໍ</button></form>`, after: requestNeeds };
+  },
+  async chat(id) {
+    const c = await api('GET', `/requests/${id}/messages`);
+    return { title: 'ຂໍ້ຄວາມກັບ ' + c.with, chat: id, body: html`${back('#/request/' + id, 'ຄຳຂໍ')}<h1 tabindex="-1">ຂໍ້ຄວາມກັບ ${c.with}</h1><p class="soft">${c.topic}</p>
+      <ol id="log" class="chat" role="log" aria-live="polite" aria-label="ຂໍ້ຄວາມ">${c.messages.map((x) => bubble(id, c.with, x))}</ol>${!c.messages.length && html`<p class="quietbox" id="nochat">ຍັງບໍ່ມີຂໍ້ຄວາມ. ທັກທາຍ ແລະ ນັດໝາຍກັນໄດ້ຢູ່ນີ້.</p>`}
+      ${c.open ? html`<form class="stack say" data-form="message" data-id="${id}">${field('text', 'ຂຽນຂໍ້ຄວາມ', { type: 'textarea', rows: 2, maxlength: 1000, required: false })}${recorder('ຫຼື ສົ່ງເປັນສຽງ ສູງສຸດ 2 ນາທີ')}<p class="form-error" role="alert"></p><button class="btn primary big">${icon('send')}ສົ່ງ</button></form>` : html`<p class="quietbox">ວຽກນີ້ຈົບແລ້ວ ຈຶ່ງສົ່ງຂໍ້ຄວາມອີກບໍ່ໄດ້.</p>`}`,
+    after: () => { const l = $('#log').lastElementChild; if (l && c.messages.length > 4) l.scrollIntoView({ block: 'center' }); } };
   },
   async report(id) {
     const r = await api('GET', '/requests/' + id), o = r.role === 'requester' ? r.volunteer : r.requester; if (!o) { go('#/request/' + id); return null; }
-    return { title: 'ລາຍງານບັນຫາ', body: html`${back('#/request/' + id, 'ກັບຄືນ')}<h1 tabindex="-1">ລາຍງານບັນຫາ</h1><p>ກ່ຽວກັບ <strong>${o.name}</strong> ໃນຄຳຂໍ “${r.topic}”. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນລາຍງານນີ້, ${o.name} ຈະບໍ່ເຫັນ.</p>
+    return { title: 'ລາຍງານບັນຫາ', body: html`${back('#/request/' + id, 'ກັບຄືນ')}<h1 tabindex="-1">ລາຍງານບັນຫາ</h1><p>ກ່ຽວກັບ <strong>${o.name}</strong> ໃນຄຳຂໍ “${r.topic}”. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນລາຍງານນີ້, ${o.name} ຈະບໍ່ເຫັນ. ຜູ້ດູແລຈະເບິ່ງຂໍ້ຄວາມລະຫວ່າງທ່ານທັງສອງໃນຄຳຂໍນີ້ໄດ້ ເພື່ອກວດສອບ.</p>
       <div class="nudge">${icon('phone')}<p>ຖ້າທ່ານຢູ່ໃນອັນຕະລາຍຕອນນີ້ ໃຫ້ໂທທັນທີ</p><a class="btn small" href="tel:1191">ຕຳຫຼວດ 1191</a><a class="btn small" href="tel:1195">ລົດໂຮງໝໍ 1195</a></div>
       <form class="stack" data-form="report" data-id="${id}">${choice('reason', 'ເກີດຫຍັງຂຶ້ນ', REASONS.map((x) => [x, x]))}
       ${field('detail', 'ລາຍລະອຽດ', { type: 'textarea', maxlength: 1500, rows: 5, hint: 'ບອກວ່າເກີດຫຍັງຂຶ້ນ, ເວລາໃດ ແລະ ຢູ່ໃສ' })}<p class="form-error" role="alert"></p><button class="btn primary big">ສົ່ງລາຍງານ</button></form>` };
@@ -189,6 +211,7 @@ const views = {
       ${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { value: m.fullName, maxlength: 100 })}${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, value: m.age })}${choice('gender', 'ເພດ', GENDERS, m.gender)}
       ${checks('helpModes', 'ຮູບແບບການຊ່ວຍເຫຼືອ', MODES, m.helpModes, 'ເລືອກໄດ້ທັງສອງ')}
       ${field('phone', 'ເບີໂທ', { type: 'tel', value: m.phone })}${field('whatsapp', 'ເບີ WhatsApp', { type: 'tel', value: m.whatsapp, required: false })}
+      <label class="tick"><input type="checkbox" name="hidePhone"${m.hidePhone && html` checked`}><span>ບໍ່ໃຫ້ຄູ່ຊ່ວຍເຫຼືອເຫັນເບີໂທຂອງຂ້ອຍ (ໃຊ້ຂໍ້ຄວາມໃນແອັບແທນ)</span></label>
       <p class="form-error" role="alert"></p><button class="btn primary big">ບັນທຶກ</button></form>` };
   },
   async document() {
@@ -223,7 +246,7 @@ const commentList = (list) => (list.length ? html`<ul class="comments">${list.ma
 let page = null, seq = 0;
 const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
 const parse = () => { const [n = '', arg] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return [n || 'home', arg]; };
-const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate', 'report']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'document', 'password', 'delete', 'about']]];
+const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate', 'report', 'chat']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'document', 'password', 'delete', 'about']]];
 const logo = (cls = '') => html`<img class="logo ${cls}" src="${S.config?.settings.LogoURL || '/icons/icon.svg'}" alt="">`;
 
 function shell() {
@@ -260,9 +283,9 @@ async function render({ refresh = false } = {}) {
   else { scrollTo(0, 0); $('h1', main)?.focus({ preventScroll: true }); }
   v.after?.();
 }
-addEventListener('hashchange', () => render());
+addEventListener('hashchange', () => { resetVoice(); render(); });
 let soon = 0;
-const refreshSoon = () => { clearTimeout(soon); soon = setTimeout(() => { if (S.me && page?.live) render({ refresh: true }); }, 150); };
+const refreshSoon = () => { clearTimeout(soon); soon = setTimeout(() => { if (S.me && page?.live && !$$('#main audio').some((a) => !a.paused)) render({ refresh: true }); }, 150); };
 
 // ---------- ເຂົ້າ / ອອກ ----------
 async function signIn(res) {
@@ -296,9 +319,22 @@ async function connect() {
   }
 }
 function onEvent(e) {
+  if (e.type === 'message') { if (String(page?.chat) === String(e.id)) reloadChat(); else if (page?.live?.includes('mine')) refreshSoon(); return; }
+  if (e.type === 'notice' && e.chat && String(page?.chat) === String(e.chat) && !document.hidden) return;      // ກຳລັງເປີດໜ້າຂໍ້ຄວາມນີ້ຢູ່
   if (e.type === 'notice') { toast(e.body, { kind: 'news', title: e.title, path: e.path }); if (e.sound) chime(); return; }
   if (e.type === 'comments' && page?.comments && String(page.comments) === String(e.id)) { reloadComments(); return; }
   if (page?.live?.includes(e.type)) refreshSoon();
+}
+/** ເພີ່ມສະເພາະຂໍ້ຄວາມໃໝ່ ເພື່ອໃຫ້ screen reader ອ່ານສະເພາະອັນໃໝ່ */
+let chatting = null;
+function reloadChat() {
+  const id = page?.chat; if (!id || document.hidden) return;
+  chatting = (chatting || Promise.resolve()).then(async () => {
+    const c = await api('GET', `/requests/${id}/messages`, undefined, { quiet: true }).catch(() => null), log = $('#log'); if (!c || !log || page?.chat !== id) return;
+    const have = new Set([...log.children].map((l) => l.dataset.id)), add = c.messages.filter((x) => !have.has(String(x.id))); if (!add.length) return;
+    $('#nochat')?.remove(); log.insertAdjacentHTML('beforeend', html`${add.map((x) => bubble(id, c.with, x))}`); log.lastElementChild.scrollIntoView({ block: 'nearest' });
+  });
+  return chatting;
 }
 async function reloadComments() {
   const id = page?.comments, list = await api('GET', `/posts/${id}/comments`, undefined, { quiet: true }).catch(() => null);
@@ -316,7 +352,7 @@ function chime() {
   });
 }
 addEventListener('pointerdown', () => { try { chimeReady ||= new AudioContext(); } catch { /* ບໍ່ຮອງຮັບ */ } }, { once: true });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.me) { chimeReady?.resume(); refreshSoon(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.me) { chimeReady?.resume(); refreshSoon(); reloadChat(); } });
 setInterval(() => { if (S.me && document.visibilityState === 'visible') refreshSoon(); }, 4 * 60000);
 
 // ---------- ການກະທຳ ----------
@@ -324,6 +360,9 @@ const post = (id) => page?.data?.posts?.find((p) => String(p.id) === String(id))
 const repaint = (p) => { const el = document.getElementById('like-' + p.id)?.closest('.bar'); if (!el) return; const f = document.activeElement?.id; el.outerHTML = html`${postBar(p)}`; if (f) document.getElementById(f)?.focus(); };
 const actions = {
   retry: () => render(),
+  rec: (b) => toggleRecord(b, requestNeeds),
+  'rec-drop': () => dropTake(requestNeeds),
+  play: (b) => play(b, api),
   topic: (b) => { $('#f-topic').value = b.textContent; $('#f-details').focus(); },
   locate: (b) => busy(b, async () => {
     if (!navigator.geolocation) throw new Error('ອຸປະກອນນີ້ບໍ່ຮອງຮັບການບອກຕຳແໜ່ງ');
@@ -332,7 +371,7 @@ const actions = {
     toast('ໃສ່ຕຳແໜ່ງປັດຈຸບັນແລ້ວ');
   }),
   accept: async (b) => {
-    if (!await ask({ title: 'ຮັບຊ່ວຍເຫຼືອຄຳຂໍນີ້ບໍ?', text: 'ຜູ້ຂໍຈະໄດ້ຮັບແຈ້ງເຕືອນວ່າທ່ານຈະຊ່ວຍ. ກະລຸນາໂທຫາເພື່ອນັດໝາຍ.', yes: 'ຮັບຊ່ວຍເຫຼືອ' })) return;
+    if (!await ask({ title: 'ຮັບຊ່ວຍເຫຼືອຄຳຂໍນີ້ບໍ?', text: 'ຜູ້ຂໍຈະໄດ້ຮັບແຈ້ງເຕືອນວ່າທ່ານຈະຊ່ວຍ. ກະລຸນາຕິດຕໍ່ຫາເພື່ອນັດໝາຍ.', yes: 'ຮັບຊ່ວຍເຫຼືອ' })) return;
     await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/accept`); toast('ຮັບຊ່ວຍເຫຼືອແລ້ວ ກະລຸນາຕິດຕໍ່ຜູ້ຂໍ'); }); await render();
   },
   complete: async (b) => {
@@ -383,12 +422,19 @@ const forms = {
   register: async (d, f) => {
     const helpModes = modesIn(f), photo = await pick(f, 'photo', 900), document = await pick(f, 'document', 1800);
     const r = await api('POST', '/auth/register', { ...d, helpModes, photo: photo && await toBase64(photo), document: document && await toBase64(document), acceptPolicy: !!d.acceptPolicy }); toast('ສະໝັກສະມາຊິກສຳເລັດ'); await signIn(r); },
-  request: async (d) => { const r = await api('POST', '/requests', d); toast('ສົ່ງຄຳຂໍແລ້ວ ກຳລັງແຈ້ງອາສາສະໝັກ'); go('#/request/' + r.id); },
+  message: async (d, f) => {
+    const v = voiceTake(); if (!v && !d.text.trim()) { $('#f-text').focus(); throw new Error('ກະລຸນາຂຽນຂໍ້ຄວາມ ຫຼື ອັດສຽງ'); }
+    if (d.text.trim()) await api('POST', `/requests/${f.dataset.id}/messages`, { text: d.text });
+    $('#f-text').value = '';
+    if (v) { await api('POST', `/requests/${f.dataset.id}/messages`, { voice: await toBase64(v) }); resetVoice(); $('#rec-take').innerHTML = ''; $('#rec-say').textContent = ''; $('#rec span').textContent = 'ອັດສຽງ'; }
+    await reloadChat(); $('#f-text').focus();
+  },
+  request: async (d) => { if (voiceTake()) d.voice = await toBase64(voiceTake()); if (d.mode === 'Online') for (const k of ['originName', 'originUrl', 'destName', 'destUrl']) d[k] = ''; const r = await api('POST', '/requests', d); toast('ສົ່ງຄຳຂໍແລ້ວ ກຳລັງແຈ້ງອາສາສະໝັກ'); go('#/request/' + r.id); },
   report: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/report`, d); toast('ສົ່ງລາຍງານແລ້ວ ຜູ້ດູແລຈະກວດເບິ່ງ'); go('#/request/' + f.dataset.id); },
   rate: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/rating`, { stars: Number(d.stars), comment: d.comment }); toast('ສົ່ງຄະແນນແລ້ວ ຂອບໃຈ'); go('#/requests/history'); },
   comment: async (d, f) => { await api('POST', `/posts/${f.dataset.id}/comments`, d); f.reset(); await reloadComments(); toast('ສົ່ງຄຳຄິດເຫັນແລ້ວ'); },
   document: async (d, f) => { S.me = await api('POST', '/me/document?type=' + encodeURIComponent(d.documentType), await pick(f, 'document', 1800)); toast('ສົ່ງເອກະສານແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); go('#/me'); },
-  edit: async (d, f) => { d.helpModes = modesIn(f); if (S.photo instanceof Blob) d.photoUrl = (await api('POST', '/me/uploads', S.photo)).url; else if (S.photo === '') d.photoUrl = ''; S.me = await api('PATCH', '/me', d); toast('ບັນທຶກແລ້ວ'); go('#/me'); },
+  edit: async (d, f) => { d.helpModes = modesIn(f); d.hidePhone = !!d.hidePhone; if (S.photo instanceof Blob) d.photoUrl = (await api('POST', '/me/uploads', S.photo)).url; else if (S.photo === '') d.photoUrl = ''; S.me = await api('PATCH', '/me', d); toast('ບັນທຶກແລ້ວ'); go('#/me'); },
   password: async (d) => {
     stream?.abort();                                               // ເຊີບເວີຈະຕັດການເຊື່ອມຕໍ່ທີ່ໃຊ້ token ເກົ່າ
     try { const r = await api('POST', '/me/password', d); S.token = r.token; store.set('houseasa_token', r.token); } finally { connect(); }
@@ -397,6 +443,7 @@ const forms = {
 };
 document.addEventListener('submit', (e) => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); submit(f, (d) => forms[f.dataset.form](d, f)); });
 document.addEventListener('change', async (e) => {
+  if (e.target.name === 'mode') { requestNeeds(); return; }
   if (['f-photo', 'f-document'].includes(e.target.id)) {
     e.target.parentElement.querySelector('.preview')?.remove(); const x = e.target.files[0]; if (!x) return;
     const im = new Image(); im.className = 'preview'; im.alt = 'ຮູບທີ່ເລືອກ'; im.src = URL.createObjectURL(x); e.target.after(im); return;

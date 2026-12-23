@@ -195,3 +195,10 @@ input[type=file]{width:100%;font:inherit;font-size:1rem;padding:.6rem;border:1.5
 input[type=file]::file-selector-button{font:600 1rem/1.5 Lao,sans-serif;padding:.45rem 1rem;margin-right:.8rem;border:1.500px solid var(--leaf);border-radius:.5rem;background:var(--paper);color:var(--forest);cursor:pointer}
 input[type=file].sr{border:0;padding:0}
 .preview{display:block;max-width:10rem;max-height:8rem;border-radius:.5rem;margin-top:.5rem}
+.say{background:var(--paper);border:1px solid var(--line);border-radius:.75rem;padding:1rem}.say h2{margin-top:0}
+.recorder p{margin:.5rem 0 0}.recorder audio,.voice audio{display:block;width:100%;margin:.6rem 0}
+.mode .i,.new-msg .i{margin-right:.3rem}.new-msg{display:block;color:var(--orange);font-weight:700}
+.chat{list-style:none;padding:0;margin:1rem 0;display:flex;flex-direction:column;gap:.6rem}
+.chat li{max-width:85%;min-width:9rem;align-self:flex-start;background:var(--paper);border:1px solid var(--line);border-radius:.9rem .9rem .9rem .2rem;padding:.6rem .9rem}
+.chat li.mine{align-self:flex-end;background:#DDEDE4;border-radius:.9rem .9rem .2rem .9rem}.chat li:has(audio){width:85%}
+.chat p{margin:0;overflow-wrap:anywhere}.chat .soft{font-size:.9rem}

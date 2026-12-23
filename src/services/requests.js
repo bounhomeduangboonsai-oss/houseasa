@@ -1,12 +1,13 @@
 import { bad, forbidden, notFound, conflict, tooMany } from '../lib/errors.js';
 import { same, by, text, oneOf, age, httpUrl, imageUrl, intlPhone } from '../lib/util.js';
-import { GENDERS, modesOf, verified } from './users.js';
+import { GENDERS, HELP_MODES, modesOf, verified } from './users.js';
 
 const st = (r) => String(r.Status || '').trim().toLowerCase();
 const LABEL = { pending: 'ລໍຖ້າ', accepted: 'ຮັບແລ້ວ', completed: 'ສຳເລັດ', cancelled: 'ຍົກເລີກ' };
 
 export function createRequests(ctx) {
-  const { db, now, cfg, limiter, push, events, users, background } = ctx;
+  const { db, now, cfg, limiter, push, events, users, background, files } = ctx;
+  const modeOf = (r) => (r.HelpMode === 'Online' ? 'Online' : 'Offline');              // ຄຳຂໍເກົ່າ = ອັອບລາຍ
   const path = (id) => '#/request/' + id;
 
   async function present(rows) {
@@ -17,7 +18,7 @@ export function createRequests(ctx) {
       return { name: name || u?.FullName || '', photoUrl: imageUrl(u?.PhotoURL), verified: verified(u), helpModes: modesOf(u), rating: u ? rate(u) : { average: 0, count: 0 } };
     };
     return rows.map((r) => ({
-      id: r.ID, status: st(r), topic: r.Topic, details: r.Details, age: r.Age, gender: r.Gender,
+      id: r.ID, status: st(r), topic: r.Topic, details: r.Details, mode: modeOf(r), voice: !!r.VoiceID, age: r.Age, gender: r.Gender,
       origin: { name: r.OriginName, url: httpUrl(r.OriginLocation) }, dest: { name: r.DestName, url: httpUrl(r.DestLocation) },
       date: String(r.Date || ''), time: String(r.Time || '').slice(0, 5), createdAt: r.CreatedAt, updatedAt: r.UpdatedAt || r.CreatedAt,
       acceptedAt: r.AcceptedAt || '', completedAt: r.CompletedAt || '', cancelledAt: r.CancelledAt || '',
@@ -29,7 +30,7 @@ export function createRequests(ctx) {
   const volunteerOnly = (me) => { if (me.UserType !== 'Volunteer') throw forbidden('ສະເພາະອາສາສະໝັກເທົ່ານັ້ນ'); };
   /** ຂໍ້ມູນຜູ້ຂໍ (ທີ່ຢູ່, ເບີໂທ) ໃຫ້ສະເພາະອາສາສະໝັກທີ່ຢືນຢັນຕົວຕົນແລ້ວ */
   const helperOnly = async (me) => { volunteerOnly(me); if (!(await users.mayHelp(me))) throw forbidden('ທ່ານຈະເບິ່ງ ແລະ ຮັບຄຳຂໍໄດ້ ຫຼັງຈາກຜູ້ດູແລກວດເອກະສານຂອງທ່ານແລ້ວ', 'unverified'); };
-  const callHelpers = async (msg, exceptId) => { const ids = (await users.helpers()).filter((x) => !same(x, exceptId)); for (const x of ids) events.toUser(x, { ...msg, type: 'notice', sound: true }); background(push.toUsers(ids, msg)); };
+  const callHelpers = async (msg, mode, exceptId) => { const ids = (await users.helpers(mode)).filter((x) => !same(x, exceptId)); for (const x of ids) events.toUser(x, { ...msg, type: 'notice', sound: true }); background(push.toUsers(ids, msg)); };
   const changed = (r) => {
     events.toVolunteers({ type: 'requests' });
     for (const id of new Set([r.RequesterID, r.VolunteerID])) if (id) events.toUser(id, { type: 'mine', id: r.ID });
@@ -41,12 +42,13 @@ export function createRequests(ctx) {
 
   async function pending(me) {
     await helperOnly(me);
+    const can = modesOf(me), fits = (r) => !can.length || can.includes(modeOf(r));   // ຮູບແບບທີ່ຊ່ວຍໄດ້ຂຶ້ນກ່ອນ
     const rows = (await db.all('Requests')).filter((r) => st(r) === 'pending')
-      .sort((a, b) => String(b.UpdatedAt || b.CreatedAt).localeCompare(String(a.UpdatedAt || a.CreatedAt)));
+      .sort((a, b) => fits(b) - fits(a) || String(b.UpdatedAt || b.CreatedAt).localeCompare(String(a.UpdatedAt || a.CreatedAt)));
     return present(rows);
   }
-  const active = async (me) => present((await db.all('Requests'))
-    .filter((r) => mine(r, me) && ['pending', 'accepted'].includes(st(r))).sort((a, b) => when(a).localeCompare(when(b))));
+  const active = async (me) => { const n = await ctx.chat.unread(me); return (await present((await db.all('Requests'))
+    .filter((r) => mine(r, me) && ['pending', 'accepted'].includes(st(r))).sort((a, b) => when(a).localeCompare(when(b))))).map((r) => ({ ...r, unread: n[r.id] || 0 })); };
 
   async function history(me) {
     const rows = (await db.all('Requests')).filter((r) => mine(r, me) && ['completed', 'cancelled'].includes(st(r)))
@@ -72,16 +74,19 @@ export function createRequests(ctx) {
     if (!mine(r, me)) await helperOnly(me);
     const [o] = await present([r]);
     const rated = (await db.all('Ratings')).some((x) => same(x.RequestID, r.ID) && same(x.RaterID, me.ID));
-    return { ...o, role: same(r.RequesterID, me.ID) ? 'requester' : same(r.VolunteerID, me.ID) ? 'volunteer' : 'viewer', canRate: st(r) === 'completed' && !!r.VolunteerID && mine(r, me) && !rated };
+    const unread = mine(r, me) ? (await ctx.chat.unread(me))[r.ID] || 0 : 0;
+    return { ...o, unread, role: same(r.RequesterID, me.ID) ? 'requester' : same(r.VolunteerID, me.ID) ? 'volunteer' : 'viewer', canRate: st(r) === 'completed' && !!r.VolunteerID && mine(r, me) && !rated };
   }
 
   async function create(me, b) {
     if (me.UserType === 'Volunteer') throw forbidden('ບັນຊີອາສາສະໝັກສົ່ງຄຳຂໍບໍ່ໄດ້');
+    const mode = oneOf(b?.mode ?? 'Offline', HELP_MODES, 'ຮູບແບບການຊ່ວຍເຫຼືອ'), voice = b?.voice ? files.fromBase64(b.voice, 'audio', 'ສຽງ') : null;
+    const need = voice || mode === 'Online' ? 0 : 1;                 // ມີສຽງ ຫຼື ຊ່ວຍທາງອອນລາຍ: ບໍ່ບັງຄັບສະຖານທີ່
     const rec = {
       RequesterID: me.ID, RequesterName: text(b?.fullName, 'ຊື່', { max: 100 }), Age: age(b?.age), Gender: oneOf(b?.gender, GENDERS, 'ເພດ'),
-      Topic: text(b?.topic, 'ຫົວຂໍ້', { max: 120 }), Details: text(b?.details, 'ລາຍລະອຽດ', { max: 1500, multiline: true }),
-      OriginName: text(b?.originName, 'ຕົ້ນທາງ', { max: 200 }), OriginLocation: link(b?.originUrl, 'ຕົ້ນທາງ'),
-      DestName: text(b?.destName, 'ປາຍທາງ', { max: 200 }), DestLocation: link(b?.destUrl, 'ປາຍທາງ'),
+      Topic: text(b?.topic ?? '', 'ຫົວຂໍ້', { min: voice ? 0 : 1, max: 120 }) || 'ຂໍຄວາມຊ່ວຍເຫຼືອ (ສຽງ)', Details: text(b?.details ?? '', 'ລາຍລະອຽດ', { min: voice ? 0 : 1, max: 1500, multiline: true }), HelpMode: mode, VoiceID: '',
+      OriginName: text(b?.originName ?? '', 'ຕົ້ນທາງ', { min: need, max: 200 }), OriginLocation: link(b?.originUrl, 'ຕົ້ນທາງ'),
+      DestName: text(b?.destName ?? '', 'ປາຍທາງ', { min: need, max: 200 }), DestLocation: link(b?.destUrl, 'ປາຍທາງ'),
       Date: String(b?.date || ''), Time: String(b?.time || ''), Status: 'Pending', VolunteerID: '', VolunteerName: '',
       CreatedAt: now(), CompletedAt: '', AcceptedAt: '', UpdatedAt: now(), CancelledAt: '', ReleasedCount: 0
     };
@@ -92,10 +97,12 @@ export function createRequests(ctx) {
     limiter.hit('req:' + me.ID, 3600000);
     // ຄຳຂໍເກົ່າຖືກລຶບອັດຕະໂນມັດ ແຕ່ຄະແນນຍັງອ້າງເຖິງ ID ເກົ່າ: ຫ້າມໃຊ້ ID ຊ້ຳ
     const floor = (await db.all('Ratings')).reduce((m, x) => Math.max(m, Number(x.RequestID) || 0), 0);
-    const r = await db.insert('Requests', rec, { floor });
+    if (voice) rec.VoiceID = await files.saveDocument(voice, 'u' + me.ID, 'audio');
+    let r;
+    try { r = await db.insert('Requests', rec, { floor }); } catch (e) { await files.dropDocument(rec.VoiceID).catch(() => {}); throw e; }
     changed(r);
     const msg = { type: 'request', title: 'ມີຄຳຂໍໃໝ່', body: `${r.RequesterName} ຕ້ອງການ: ${r.Topic}`, path: path(r.ID) };
-    await callHelpers(msg);
+    await callHelpers(msg, rec.HelpMode);
     return get(me, r.ID);
   }
   function link(v, label) {
@@ -126,7 +133,7 @@ export function createRequests(ctx) {
     });
     changed(r); events.toUser(me.ID, { type: 'mine', id: r.ID });
     tell(r.RequesterID, 'ກຳລັງຫາອາສາສະໝັກຄົນໃໝ່', `ອາສາສະໝັກຄົນເກົ່າຄືນຄຳຂໍ “${r.Topic}”`, r);
-    await callHelpers({ type: 'request', title: 'ຄຳຂໍຕ້ອງການອາສາສະໝັກຄົນໃໝ່', body: r.Topic, path: path(r.ID) }, me.ID);
+    await callHelpers({ type: 'request', title: 'ຄຳຂໍຕ້ອງການອາສາສະໝັກຄົນໃໝ່', body: r.Topic, path: path(r.ID) }, modeOf(r), me.ID);
   }
   async function cancel(id, me /* null = ຜູ້ດູແລ */) {
     const r = await change(id, (x) => {
@@ -163,6 +170,7 @@ export function createRequests(ctx) {
     else throw forbidden('ທ່ານບໍ່ມີສິດເບິ່ງຂໍ້ມູນຕິດຕໍ່ນີ້');
     const u = other && await db.find('Users', other);
     if (!u || u.Status === 'Deleted') throw notFound('ຍັງບໍ່ມີຂໍ້ມູນຕິດຕໍ່');
+    if (u.HidePhone === 'yes') return { name: u.FullName, hidden: true };
     return { name: u.FullName, phone: String(u.Phone || ''), tel: '+' + intlPhone(u.Phone), whatsapp: intlPhone(u.WhatsApp || u.Phone) };
   }
   async function rate(me, id, b) {
@@ -178,14 +186,26 @@ export function createRequests(ctx) {
       check: (rows) => { if (rows.some((x) => same(x.RequestID, r.ID) && same(x.RaterID, me.ID))) throw conflict('ທ່ານໃຫ້ຄະແນນລາຍການນີ້ແລ້ວ'); }
     });
   }
+  async function voice(me, id) {
+    await get(me, id);                                               // ສິດຄືກັບການເບິ່ງຄຳຂໍ
+    const f = await files.readDocument((await db.find('Requests', id)).VoiceID); if (!f) throw notFound('ບໍ່ພົບສຽງນີ້'); return f;
+  }
+  async function drop(r) {
+    await ctx.chat.drop((m) => same(m.RequestID, r.ID));
+    if (r.VoiceID) await files.dropDocument(r.VoiceID).catch(() => {});
+    await db.remove('Requests', r.ID);
+  }
   /** ລຶບຄຳຂໍທີ່ສຳເລັດ ຫຼື ຍົກເລີກເກີນ retentionDays ວັນ (0 = ບໍ່ລຶບ) */
   async function purge() {
     if (!(cfg.retentionDays > 0)) return 0;
     const cutoff = now(new Date(Date.now() - cfg.retentionDays * 86400000));
-    return db.removeWhere('Requests', (r) => {
+    const held = new Set((await db.all('Reports')).filter((x) => x.Status === 'Open').map((x) => String(x.RequestID)));   // ມີລາຍງານຄ້າງ: ເກັບໄວ້ກ່ອນ
+    const old = (await db.all('Requests')).filter((r) => {
       const ref = st(r) === 'completed' ? r.CompletedAt : st(r) === 'cancelled' ? r.CancelledAt : '';
-      return ref && String(ref) < cutoff;
+      return ref && String(ref) < cutoff && !held.has(String(r.ID));
     });
+    for (const r of old) await drop(r);
+    return old.length;
   }
-  return { pending, active, history, toRate, get, create, accept, release, cancel, complete, contact, rate, purge, present };
+  return { pending, active, history, toRate, get, create, accept, release, cancel, complete, contact, rate, purge, present, voice, drop };
 }

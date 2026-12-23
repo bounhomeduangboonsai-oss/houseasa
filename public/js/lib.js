@@ -62,7 +62,7 @@ export function createApi({ base, getToken, onExpired }) {
       });
     } catch { throw new ApiError(0, 'offline', navigator.onLine === false ? 'ບໍ່ມີອິນເຕີເນັດ ກະລຸນາກວດການເຊື່ອມຕໍ່ ແລ້ວລອງໃໝ່' : 'ຕິດຕໍ່ເຊີບເວີບໍ່ໄດ້ ກະລຸນາລອງໃໝ່'); }
     finally { clearTimeout(t); if (shown) slow(false); }
-    if (res.ok && /csv|^image\//.test(res.headers.get('content-type') || '')) return res.blob();
+    if (res.ok && /csv|^(image|audio)\//.test(res.headers.get('content-type') || '')) return res.blob();
     const j = await res.json().catch(() => null);
     if (res.ok && j !== null) return j;
     const e = new ApiError(res.status, j?.error?.code || 'server', j?.error?.message || 'ເຊີບເວີມີບັນຫາຊົ່ວຄາວ ກະລຸນາລອງໃໝ່');

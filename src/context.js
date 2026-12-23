@@ -10,6 +10,7 @@ import { createUsers } from './services/users.js';
 import { createRequests } from './services/requests.js';
 import { createContent } from './services/content.js';
 import { createBackup } from './services/backup.js';
+import { createChat } from './services/chat.js';
 import { createReports } from './services/reports.js';
 import { createAdmin } from './services/admin.js';
 import { clock } from './lib/util.js';
@@ -28,6 +29,7 @@ export function createContext(cfg, over = {}) {
   ctx.files = createFiles(ctx);
   ctx.users = createUsers(ctx);
   ctx.requests = createRequests(ctx);
+  ctx.chat = createChat(ctx);
   ctx.content = createContent(ctx);
   ctx.backup = createBackup(ctx);
   ctx.reports = createReports(ctx);

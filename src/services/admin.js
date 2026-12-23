@@ -108,16 +108,17 @@ export function createAdmin(ctx) {
       head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ປະເພດ', 'ຮູບແບບການຊ່ວຍເຫຼືອ', 'ເອກະສານ', 'ຜົນກວດເອກະສານ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
       rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.userType, u.helpModes.join(' + '), u.documentType, u.documentStatus, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
     } else {
-      head = ['ID', 'ສະຖານະ', 'ຫົວຂໍ້', 'ລາຍລະອຽດ', 'ຜູ້ຂໍ', 'ອາສາສະໝັກ', 'ຕົ້ນທາງ', 'ປາຍທາງ', 'ວັນທີ', 'ເວລາ', 'ສ້າງເມື່ອ', 'ສຳເລັດເມື່ອ'];
-      rows = (await db.all('Requests')).map((r) => [r.ID, r.Status, r.Topic, r.Details, r.RequesterName, r.VolunteerName, r.OriginName, r.DestName, r.Date, r.Time, r.CreatedAt, r.CompletedAt]);
+      head = ['ID', 'ສະຖານະ', 'ຮູບແບບ', 'ຫົວຂໍ້', 'ລາຍລະອຽດ', 'ຜູ້ຂໍ', 'ອາສາສະໝັກ', 'ຕົ້ນທາງ', 'ປາຍທາງ', 'ວັນທີ', 'ເວລາ', 'ສ້າງເມື່ອ', 'ສຳເລັດເມື່ອ'];
+      rows = (await db.all('Requests')).map((r) => [r.ID, r.Status, r.HelpMode || 'Offline', r.Topic, r.Details, r.RequesterName, r.VolunteerName, r.OriginName, r.DestName, r.Date, r.Time, r.CreatedAt, r.CompletedAt]);
     }
     await audit('ດາວໂຫຼດຂໍ້ມູນ', what === 'members' ? 'ສະມາຊິກ' : 'ຄຳຂໍ');
     return '\ufeff' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   }
   const allRequests = async () => requests.present((await db.all('Requests')).sort((a, b) => b.ID - a.ID));
   const closeReport = async (id, b) => { const r = await reports.close(id, b); await audit('ປິດລາຍງານບັນຫາ', r.Topic, r.Reason); };
+  const reportMessages = async (id) => { const out = await reports.messages(id); await audit('ເບິ່ງຂໍ້ຄວາມໃນລາຍງານ', 'ລາຍງານ ' + id); return out; };
   async function restoreMember(id, memberId) { const r = await backup.restoreMember(id, memberId); await audit('ກູ້ຄືນສະມາຊິກ', r.name); return r; }
   async function restoreContent(id) { const r = await backup.restoreContent(id); await audit('ກູ້ຄືນເນື້ອຫາ', r.restored + ' ລາຍການ'); return r; }
   async function downloadBackup(id) { const r = await backup.download(id); await audit('ດາວໂຫຼດຂໍ້ມູນສຳຮອງ', r.at); return r; }
-  return { login, authenticate, alert, alerts, device, closeReport, restoreMember, restoreContent, downloadBackup, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
+  return { login, authenticate, alert, alerts, device, closeReport, reportMessages, restoreMember, restoreContent, downloadBackup, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
 }

@@ -1,4 +1,5 @@
 import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage, choice, modeText, DOC_STATUS } from './lib.js';
+import { player, play } from './voice.js';
 import { isNative, enablePush, disablePush, thisDevice, pushState } from './push.js';
 
 const root = $('#root'), KEY = 'houseasa_admin';
@@ -22,7 +23,7 @@ const memberRows = () => {
 const requestRows = () => {
   const s = $('#status')?.value || '', list = data.requests.filter((r) => !s || r.status === s);
   return list.length ? html`<div class="scroll"><table class="cards"><caption>${list.length} ຄຳຂໍ</caption><thead><tr><th>ຄຳຂໍ</th><th>ຜູ້ຂໍ / ອາສາສະໝັກ</th><th>ວັນເວລາ</th><th>ສະຖານະ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>
-    ${list.map((r) => html`<tr><td><strong>${r.topic}</strong><small>${r.origin.name} ໄປ ${r.dest.name}</small></td><td>${r.requester?.name}<small>${r.volunteer?.name || 'ຍັງບໍ່ມີອາສາສະໝັກ'}</small></td><td>${dayText(r.date)} ${r.time}<small>ສົ່ງ ${ago(r.createdAt)}</small></td><td>${badge(r.status)}</td><td>${['pending', 'accepted'].includes(r.status) && html`<button type="button" class="btn small" data-do="cancel-request" data-id="${r.id}">ຍົກເລີກ<span class="sr"> ${r.topic}</span></button>`}</td></tr>`)}</tbody></table></div>` : empty('list', 'ບໍ່ມີຄຳຂໍ', 'ບໍ່ມີຄຳຂໍໃນສະຖານະນີ້.');
+    ${list.map((r) => html`<tr><td><strong>${r.topic}</strong><small>${modeText([r.mode])}${r.origin.name && `, ${r.origin.name} ໄປ ${r.dest.name}`}${r.voice && ', ມີສຽງ'}</small></td><td>${r.requester?.name}<small>${r.volunteer?.name || 'ຍັງບໍ່ມີອາສາສະໝັກ'}</small></td><td>${dayText(r.date)} ${r.time}<small>ສົ່ງ ${ago(r.createdAt)}</small></td><td>${badge(r.status)}</td><td>${['pending', 'accepted'].includes(r.status) && html`<button type="button" class="btn small" data-do="cancel-request" data-id="${r.id}">ຍົກເລີກ<span class="sr"> ${r.topic}</span></button>`}</td></tr>`)}</tbody></table></div>` : empty('list', 'ບໍ່ມີຄຳຂໍ', 'ບໍ່ມີຄຳຂໍໃນສະຖານະນີ້.');
 };
 const exporter = (what) => (isNative() ? html`<p class="soft">ດາວໂຫຼດ CSV ໄດ້ໃນ browser ຄອມພິວເຕີ</p>` : html`<button type="button" class="btn small" data-do="export" data-what="${what}">${icon('download')}ດາວໂຫຼດ CSV</button>`);
 const views = {
@@ -82,6 +83,7 @@ const views = {
     data.reports = await api('GET', '/reports');
     const who = (l, p) => html`<div><dt>${l}</dt><dd><strong>${p.name}</strong>${TYPE[p.userType] && html`, ${TYPE[p.userType]}`}${p.phone && html`<br><a href="tel:${p.phone.replace(/[^\d+]/g, '')}">${p.phone}</a>`}${p.status === 'Suspended' && html`<br><span class="off">ຖືກລະງັບ</span>`}</dd></div>`;
     const item = (r) => wrap(html`<section class="block" aria-label="ລາຍງານ ${r.id}"><h2>${r.reason}</h2><p class="soft">${ago(r.createdAt)}, ໃນຄຳຂໍ “${r.topic}”</p><p class="pre">${r.detail}</p>
+      <p><button type="button" class="btn small" data-do="report-chat" data-id="${r.id}">${icon('chat')}ເບິ່ງຂໍ້ຄວາມລະຫວ່າງ 2 ຄົນ</button></p><div class="rchat"></div>
       <dl class="who">${who('ຜູ້ລາຍງານ', r.reporter)}${who('ຜູ້ຖືກລາຍງານ', r.target)}</dl>${r.target.reports > 1 && html`<p class="off">ຄົນນີ້ຖືກລາຍງານທັງໝົດ ${r.target.reports} ຄັ້ງ</p>`}
       ${r.open ? html`<form class="stack" data-form="closeReport" data-id="${r.id}">${field('note', 'ບັນທຶກວ່າຈັດການແນວໃດ', { type: 'textarea', required: false, maxlength: 500, rows: 2, hint: 'ເຫັນສະເພາະຜູ້ດູແລ' })}${err}<div class="inline"><button class="btn primary">ປິດລາຍງານນີ້</button>${r.target.status === 'Active' && html`<button type="button" class="btn plain red" data-do="suspend" data-id="${r.target.id}" data-name="${r.target.name}">ລະງັບບັນຊີ ${r.target.name}</button>`}</div></form>` : html`<p class="soft">ປິດແລ້ວ ${ago(r.closedAt)}${r.note && html`: ${r.note}`}</p>`}</section>`);
     const o = data.reports.filter((r) => r.open), c = data.reports.filter((r) => !r.open);
@@ -183,6 +185,11 @@ const actions = {
     await enablePush(api, (await open('GET', '/config')).vapidKey, true); toast('ເປີດແຈ້ງເຕືອນຜູ້ດູແລແລ້ວ'); await render(true);
   }),
   'push-off': (b) => busy(b, async () => { await disablePush(api, { unsubscribe: false }); toast('ປິດແຈ້ງເຕືອນຜູ້ດູແລແລ້ວ'); await render(true); }),
+  play: (b) => play(b, api),
+  'report-chat': (b) => busy(b, async () => {
+    const list = await api('GET', `/reports/${b.dataset.id}/messages`), r = data.reports.find((x) => String(x.id) === b.dataset.id), box = b.closest('section').querySelector('.rchat');
+    box.innerHTML = html`<ul class="comments" tabindex="-1" aria-label="ຂໍ້ຄວາມ">${list.length ? list.map((x) => html`<li><div><p><strong>${x.byReporter ? r.reporter.name : r.target.name}</strong> <span class="soft">${x.createdAt.slice(0, 16)}</span></p>${x.voice ? player(`/reports/${r.id}/messages/${x.id}/voice`, '') : html`<p class="pre">${x.text}</p>`}</div></li>`) : html`<li>ບໍ່ມີຂໍ້ຄວາມໃນແອັບລະຫວ່າງ 2 ຄົນນີ້.</li>`}</ul>`; box.firstElementChild.focus();
+  }),
   suspend: (b) => yes({ title: `ລະງັບບັນຊີ ${b.dataset.name} ບໍ?`, text: 'ລາວຈະຖືກອອກຈາກລະບົບ ແລະ ເຂົ້າບໍ່ໄດ້ຈົນກວ່າທ່ານຈະເປີດໃຊ້ຄືນ.', yes: 'ລະງັບບັນຊີ', danger: true }, b, async () => { await api('PATCH', '/members/' + b.dataset.id, { status: 'Suspended' }); toast('ລະງັບບັນຊີແລ້ວ'); await render(true); }),
   'backup-now': (b) => busy(b, async () => { await api('POST', '/backups'); toast('ສຳຮອງຂໍ້ມູນແລ້ວ'); await render(true); }),
   backup: (b) => busy(b, async () => {

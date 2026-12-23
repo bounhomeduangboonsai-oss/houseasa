@@ -9,7 +9,7 @@ import { MAX_AUDIO } from './lib/files.js';
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 export function createApp(ctx) {
-  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports } = ctx;
+  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports, chat } = ctx;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', cfg.trustProxy);
@@ -21,7 +21,7 @@ export function createApp(ctx) {
     } },
     crossOriginEmbedderPolicy: false, referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
   }));
-  app.use((req, res, next) => { res.setHeader('X-App', 'houseasa'); res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(), payment=()'); next(); });
+  app.use((req, res, next) => { res.setHeader('X-App', 'houseasa'); res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(self), payment=()'); next(); });
   app.use(compression({ filter: (req, res) => !/event-stream/.test(String(res.getHeader('content-type'))) && compression.filter(req, res) }));
 
   const ip = (req) => (cfg.onRender && req.get('cf-connecting-ip')) || req.ip || '';
@@ -51,7 +51,9 @@ export function createApp(ctx) {
   });
   const upload = express.raw({ type: () => true, limit: MAX_AUDIO + 1024 });
   const json = express.json({ limit: '64kb' });
-  api.use((req, res, next) => (/\/(uploads|document|register)$/.test(req.path) ? next() : json(req, res, next)));
+  const voiceJson = express.json({ limit: '3mb' });                 // ສຽງສູງສຸດ 2 ນາທີ
+  api.use((req, res, next) => (/\/(uploads|document|register)$/.test(req.path) ? next() : (req.method === 'POST' && req.get('authorization') && /^\/requests(\/\d+\/messages)?$/.test(req.path) ? voiceJson : json)(req, res, next)));
+  const media = (fn) => async (req, res) => { const f = await fn(req); res.type(f.mime).send(f.data); };
 
   // ---------- ບໍ່ຕ້ອງເຂົ້າສູ່ລະບົບ ----------
   api.get('/config', h(async () => ({ settings: await content.settings(), vapidKey: push.vapidPublicKey, demo: cfg.demo, stats: await users.stats() })));
@@ -74,6 +76,8 @@ export function createApp(ctx) {
   adm.post('/push/state', h((req) => admin.device.state(req.body)));
   adm.get('/reports', h(() => reports.list()));
   adm.post('/reports/:id/close', h((req) => admin.closeReport(id(req), req.body)));
+  adm.get('/reports/:id/messages', h((req) => admin.reportMessages(id(req))));
+  adm.get('/reports/:id/messages/:message/voice', media((req) => reports.voice(id(req), req.params.message)));
   adm.get('/backups', h(() => backup.list()));
   adm.post('/backups', act('ສຳຮອງຂໍ້ມູນ', () => backup.create('manual', '', true).then(() => null), () => ''));
   adm.get('/backups/:id', h((req) => backup.preview(id(req))));
@@ -140,6 +144,10 @@ export function createApp(ctx) {
   u.post('/requests/:id/release', h((req) => requests.release(req.me, id(req))));
   u.post('/requests/:id/cancel', h(async (req) => { await requests.cancel(id(req), req.me); }));
   u.post('/requests/:id/complete', h((req) => requests.complete(req.me, id(req))));
+  u.get('/requests/:id/voice', media((req) => requests.voice(req.me, id(req))));
+  u.get('/requests/:id/messages', h((req) => chat.list(req.me, id(req))));
+  u.post('/requests/:id/messages', h((req) => chat.send(req.me, id(req), req.body)));
+  u.get('/requests/:id/messages/:message/voice', media((req) => chat.voice(req.me, id(req), req.params.message)));
   u.post('/requests/:id/report', h((req) => reports.create(req.me, id(req), req.body)));
   u.post('/requests/:id/rating', h((req) => requests.rate(req.me, id(req), req.body)));
   u.get('/posts', h((req) => content.posts(req.me.ID)));

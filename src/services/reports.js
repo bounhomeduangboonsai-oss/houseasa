@@ -34,5 +34,8 @@ export function createReports(ctx) {
     events.toUser(x.ReporterID, { type: 'notice', ...msg }); background(push.toUser(x.ReporterID, { type: 'report', ...msg }));
     return x;
   }
-  return { create, list, close };
+  const find = async (id) => { const r = await db.find('Reports', id); if (!r) throw notFound(); return r; };
+  const messages = async (id) => ctx.chat.forReport(await find(id));
+  const voice = async (id, messageId) => ctx.chat.reportVoice(await find(id), messageId);
+  return { create, list, close, messages, voice };
 }

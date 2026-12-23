@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { loadConfig } from './config.js';
 import { createContext } from './context.js';
 import { createApp } from './app.js';
@@ -6,6 +7,9 @@ try { process.loadEnvFile(); } catch { /* ບໍ່ມີ .env: ໃຊ້ຄ່�
 let cfg;
 try { cfg = loadConfig(process.env, process.argv); } catch (e) { console.error('\n' + e.message + '\n'); process.exit(1); }
 const ctx = createContext(cfg);
+// ລາຍນິ້ວມື (ບໍ່ແມ່ນຄ່າຈິງ) ໃຊ້ທຽບວ່າວາງ PASSWORD_PEPPER ຖືກອັນບໍ່
+if (cfg.legacyPepper) ctx.log.info('config', `PASSWORD_PEPPER ຍາວ ${cfg.legacyPepper.length} ຕົວ, ລາຍນິ້ວມື ${createHash('sha256').update(cfg.legacyPepper).digest('hex').slice(0, 8)}`);
+else if (!cfg.demo) ctx.log.warn('config', 'ບໍ່ມີ PASSWORD_PEPPER: ບັນຊີເກົ່າຈະເຂົ້າລະບົບບໍ່ໄດ້');
 if (cfg.demo) await (await import('./demo.js')).seed(ctx);
 
 const server = createApp(ctx).listen(cfg.port, (err) => {

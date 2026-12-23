@@ -79,6 +79,7 @@ export function createUsers(ctx) {
       throw forbidden('ລະບົບຍັງຕັ້ງຄ່າບໍ່ຄົບສຳລັບບັນຊີເກົ່າ ກະລຸນາແຈ້ງຜູ້ດູແລລະບົບ');
     }
     if (!u || !v.ok) {
+      log.info('login', 'ບໍ່ສຳເລັດ: ' + (u ? 'ພົບບັນຊີ ID ' + u.ID + ' ແຕ່ລະຫັດບໍ່ກົງ (ຮູບແບບ ' + (/^(v1|s2)\$/.exec(String(u.Password))?.[1] || 'ເກົ່າ') + ')' : 'ບໍ່ມີຊື່ຜູ້ໃຊ້ນີ້'));
       [k1, k2, k3].forEach((k) => limiter.hit(k, WINDOW));
       throw bad('ຊື່ຜູ້ໃຊ້ ຫຼື ລະຫັດຜ່ານ ບໍ່ຖືກຕ້ອງ', 'bad_login');
     }

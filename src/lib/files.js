@@ -5,7 +5,7 @@ import { sealer } from './security.js';
 
 const CHUNK = 700 * 1024;                    // document ຂອງ Firestore ໃຫຍ່ໄດ້ບໍ່ເກີນ 1 MiB
 const CACHE_MAX = 32 * 1024 * 1024;
-export const MAX_IMAGE = 3 * 1024 * 1024, MAX_AUDIO = 4 * 1024 * 1024;
+export const MAX_IMAGE = 3 * 1024 * 1024, MAX_AUDIO = 4 * 1024 * 1024, MAX_DOC = 5 * 1024 * 1024;
 
 /** ກວດຊະນິດໄຟລ໌ຈາກເນື້ອຫາຈິງ ບໍ່ເຊື່ອຊື່ ຫຼື Content-Type ທີ່ສົ່ງມາ */
 export function sniff(b) {
@@ -19,6 +19,10 @@ export function sniff(b) {
   if (a(0, 4) === 'OggS') return 'audio/ogg';
   if (a(4, 8) === 'ftyp' && /^(M4A |M4B |mp4[12]|iso[m2-9])/.test(a(8, 12))) return 'audio/mp4';
   if (b.length > 4 && b.readUInt32BE(0) === 0x1a45dfa3) return 'audio/webm';                 // ສຽງທີ່ອັດໃນ Chrome
+  if (a(0, 5) === '%PDF-') return 'application/pdf';
+  if (a(0, 4) === 'PK\x03\x04' && b.includes('[Content_Types].xml') && !b.includes('vbaProject')) {      // Word, Excel, PowerPoint ທີ່ບໍ່ມີ macro
+    for (const [dir, t] of [['word/', 'wordprocessingml.document'], ['xl/', 'spreadsheetml.sheet'], ['ppt/', 'presentationml.presentation']]) if (b.includes(dir)) return 'application/vnd.openxmlformats-officedocument.' + t;
+  }
   return '';
 }
 
@@ -36,7 +40,8 @@ export function createFiles({ db, now, cfg }) {
       const mime = Buffer.isBuffer(buf) ? sniff(buf) : '';
       if (kind === 'image' && !mime.startsWith('image/')) throw bad('ຮອງຮັບສະເພາະຮູບ JPG, PNG, WebP ຫຼື GIF');
       if (kind === 'audio' && !mime.startsWith('audio/')) throw bad('ຮອງຮັບສະເພາະສຽງ MP3, WAV, OGG ຫຼື M4A');
-      const max = kind === 'audio' ? MAX_AUDIO : MAX_IMAGE;
+      if (kind === 'doc' && !mime.startsWith('application/')) throw bad('ຮອງຮັບສະເພາະ PDF, Word (.docx), Excel (.xlsx) ແລະ PowerPoint (.pptx)');
+      const max = kind === 'doc' ? MAX_DOC : kind === 'audio' ? MAX_AUDIO : MAX_IMAGE;
       if (buf.length > max) throw bad(`ໄຟລ໌ໃຫຍ່ເກີນໄປ (ສູງສຸດ ${max / 1048576} MB)`);
       return mime;
   }
@@ -65,12 +70,12 @@ export function createFiles({ db, now, cfg }) {
       const head = /^[a-f0-9]{24}$/.test(id || '') ? await be.get('Documents', id) : null;
       for (let i = 0; head && i < (head.rec.Parts || 1); i++) await be.remove('Documents', i ? `${id}_${i}` : id);
     },
-    async save(buf, kind, owner = '') {
+    async save(buf, kind, owner = '', name = '') {
       const mime = check(buf, kind);
       const id = crypto.randomBytes(12).toString('hex'), parts = Math.ceil(buf.length / CHUNK);
       for (let i = parts - 1; i >= 0; i--) {                 // ຂຽນຕອນທຳອິດເປັນອັນສຸດທ້າຍ: ຖ້າມີຕອນທຳອິດ = ຄົບແລ້ວ
         const data = buf.subarray(i * CHUNK, (i + 1) * CHUNK);
-        await be.create('Files', i ? `${id}_${i}` : id, i ? { Data: data } : { Mime: mime, Size: buf.length, Parts: parts, Owner: String(owner), CreatedAt: now(), Data: data });
+        await be.create('Files', i ? `${id}_${i}` : id, i ? { Data: data } : { Mime: mime, Size: buf.length, Parts: parts, Owner: String(owner), Name: String(name).slice(0, 120), CreatedAt: now(), Data: data });
       }
       return '/files/' + id;
     },
@@ -81,7 +86,7 @@ export function createFiles({ db, now, cfg }) {
       if (!head || !head.rec.Mime) return null;
       const rest = await Promise.all(Array.from({ length: head.rec.Parts - 1 }, (_, i) => be.get('Files', `${id}_${i + 1}`)));
       if (rest.some((r) => !r)) return null;
-      const f = { mime: head.rec.Mime, data: Buffer.concat([head.rec.Data, ...rest.map((r) => r.rec.Data)]) };
+      const f = { mime: head.rec.Mime, name: head.rec.Name || '', data: Buffer.concat([head.rec.Data, ...rest.map((r) => r.rec.Data)]) };
       remember(id, f);
       return f;
     },

@@ -4,12 +4,12 @@ import express from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
 import { AppError, bad, notFound, tooMany } from './lib/errors.js';
-import { MAX_AUDIO } from './lib/files.js';
+import { MAX_DOC } from './lib/files.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 export function createApp(ctx) {
-  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports, chat, impact } = ctx;
+  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports, chat, impact, notices } = ctx;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', cfg.trustProxy);
@@ -34,6 +34,7 @@ export function createApp(ctx) {
     if (!f) throw notFound('ບໍ່ພົບໄຟລ໌');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.type(f.mime);
+    if (!/^(image|audio)\//.test(f.mime)) res.setHeader('Content-Disposition', `attachment; filename="document"; filename*=UTF-8''${encodeURIComponent(f.name || 'document').replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}`);
     const m = /^bytes=(\d+)-(\d*)$/.exec(req.get('range') || '');      // ເຄື່ອງຫຼິ້ນສຽງໃນ iPhone ຕ້ອງການ Range
     if (m && Number(m[1]) < f.data.length) {
       const a = Number(m[1]), b = Math.min(m[2] ? Number(m[2]) : Infinity, f.data.length - 1);
@@ -49,10 +50,10 @@ export function createApp(ctx) {
     if (limiter.hit(k, 60000) > 1500) throw tooMany();
     next();
   });
-  const upload = express.raw({ type: () => true, limit: MAX_AUDIO + 1024 });
+  const upload = express.raw({ type: () => true, limit: MAX_DOC + 1024 });
   const json = express.json({ limit: '64kb' });
   const voiceJson = express.json({ limit: '3mb' });                 // ສຽງສູງສຸດ 2 ນາທີ
-  api.use((req, res, next) => (/\/(uploads|document|register)$/.test(req.path) ? next() : (req.method === 'POST' && req.get('authorization') && /^\/requests(\/\d+\/messages)?$/.test(req.path) ? voiceJson : json)(req, res, next)));
+  api.use((req, res, next) => (/\/(uploads|document|register|files)$/.test(req.path) ? next() : (req.method === 'POST' && req.get('authorization') && /^\/requests(\/\d+\/messages)?$/.test(req.path) ? voiceJson : json)(req, res, next)));
   const media = (fn) => async (req, res) => { const f = await fn(req); res.type(f.mime).send(f.data); };
 
   // ---------- ບໍ່ຕ້ອງເຂົ້າສູ່ລະບົບ ----------
@@ -64,6 +65,11 @@ export function createApp(ctx) {
 
   api.get('/certificates/:code', h((req) => { if (limiter.hit('cert:' + ip(req), 3600000) > 100) throw tooMany(); return impact.verify(req.params.code); }));
 
+  // ປະກາດຂອງອົງກອນ: ເບິ່ງໄດ້ໂດຍບໍ່ຕ້ອງເຂົ້າລະບົບ ເພື່ອແຊໃຫ້ຄົນນອກໄດ້
+  const guest = async (req) => (bearer(req) ? users.authenticate(bearer(req)) : null);
+  api.get('/notices', h(async (req) => notices.list(await guest(req))));
+  api.get('/notices/:id', h(async (req) => notices.get(await guest(req), id(req))));
+
   // ---------- ຜູ້ດູແລ ----------
   api.post('/admin/login', h((req) => admin.login(req.body, ip(req))));
   const adm = express.Router();
@@ -71,7 +77,7 @@ export function createApp(ctx) {
   const id = (req) => { const n = Number(req.params.id); if (!Number.isInteger(n) || n < 1) throw notFound(); return n; };
   const act = (action, fn, target = (req) => req.body?.title || req.params.id || '') => h(async (req) => { const out = await fn(req); await admin.audit(action, target(req)); return out; });
   // ສຳຮອງກ່ອນລຶບສິ່ງສຳຄັນທຸກເທື່ອ: ຖ້າສຳຮອງບໍ່ໄດ້ ຈະບໍ່ລຶບ
-  adm.delete(/^\/(members|posts|about|contacts|contact-items)\/\d+$/, async (req, res, next) => { await backup.create('delete', req.path.slice(1)); next(); });
+  adm.delete(/^\/(members|posts|notices|about|contacts|contact-items)\/\d+$/, async (req, res, next) => { await backup.create('delete', req.path.slice(1)); next(); });
   adm.get('/alerts', h(() => admin.alerts()));
   adm.post('/push', h((req) => admin.device.add(req.body)));
   adm.post('/push/remove', h((req) => admin.device.remove(req.body).then(() => null)));
@@ -80,6 +86,9 @@ export function createApp(ctx) {
   adm.post('/reports/:id/close', h((req) => admin.closeReport(id(req), req.body)));
   adm.get('/reports/:id/messages', h((req) => admin.reportMessages(id(req))));
   adm.get('/reports/:id/messages/:message/voice', media((req) => reports.voice(id(req), req.params.message)));
+  adm.get('/notices', h(() => notices.all()));
+  adm.patch('/notices/:id', h((req) => admin.moderate(id(req), req.body)));
+  adm.delete('/notices/:id', h((req) => admin.removeNotice(id(req))));
   adm.get('/certificates', h(() => impact.list()));
   adm.post('/certificates/:id', h((req) => admin.decideCertificate(id(req), req.body)));
   adm.patch('/service/:id', h((req) => admin.setHours(id(req), req.body)));
@@ -158,6 +167,17 @@ export function createApp(ctx) {
   u.post('/requests/:id/rating', h((req) => requests.rate(req.me, id(req), req.body)));
   u.get('/me/service', h((req) => impact.mine(req.me)));
   u.post('/me/certificates', h((req) => impact.request(req.me)));
+  u.get('/me/notices', h((req) => (req.me.UserType === 'Org' ? notices.own(req.me) : notices.joined(req.me))));
+  u.post('/me/files', (req, res, next) => { if (req.me.UserType !== 'Org') throw notFound(); if (limiter.hit('file:' + req.me.ID, 3600000) > 30) throw tooMany(); next(); }, upload,
+    h(async (req) => { const name = String(req.query.name || 'document'); return { url: await files.save(req.body, 'doc', 'u' + req.me.ID, name), name }; }));
+  u.post('/notices', h((req) => notices.create(req.me, req.body)));
+  u.put('/notices/:id', h((req) => notices.edit(req.me, id(req), req.body)));
+  u.post('/notices/:id/open', h((req) => notices.setOpen(req.me, id(req), req.body?.open === true)));
+  u.delete('/notices/:id', h((req) => notices.remove(req.me, id(req))));
+  u.post('/notices/:id/join', h((req) => notices.join(req.me, id(req), req.body)));
+  u.delete('/notices/:id/join', h((req) => notices.leave(req.me, id(req))));
+  u.get('/notices/:id/attendees', h((req) => notices.attendees(req.me, id(req))));
+  u.post('/notices/:id/report', h((req) => reports.createForNotice(req.me, id(req), req.body)));
   u.get('/posts', h((req) => content.posts(req.me.ID)));
   u.put('/posts/:id/like', h((req) => { if (typeof req.body?.liked !== 'boolean') throw bad('ຂໍ້ມູນບໍ່ຖືກຕ້ອງ'); return content.like(req.me, id(req), req.body.liked); }));
   u.post('/posts/:id/share', h((req) => content.share(req.me, id(req))));

@@ -4,10 +4,10 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { bad, conflict, notFound } from '../lib/errors.js';
 import { sealer } from '../lib/security.js';
-import { same, samePhone, by } from '../lib/util.js';
+import { same, samePhone, by, parseList } from '../lib/util.js';
 
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
-const TABLES = ['Users', 'Requests', 'Ratings', 'Settings', 'Posts', 'PostLikes', 'PostShares', 'PostComments', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics', 'Reports', 'Service', 'Certificates', 'Stats', 'AuditLog'];
+const TABLES = ['Users', 'Requests', 'Ratings', 'Settings', 'Posts', 'PostLikes', 'PostShares', 'PostComments', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics', 'Reports', 'Service', 'Certificates', 'Notices', 'Joins', 'Stats', 'AuditLog'];
 const CONTENT = ['Posts', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics'];
 const CHUNK = 700 * 1024, KEEP_DAYS = 14, KEEP_MIN = 7;
 
@@ -57,7 +57,7 @@ export function createBackup(ctx) {
     const missing = async (t) => { const have = by(await db.all(t), 'ID'); return (tables[t] || []).filter((r) => !have.has(String(r.ID))); };
     const content = [];
     for (const t of CONTENT) for (const r of await missing(t)) content.push({ type: t, title: r.Title || r.Text || r.Phone || '' });
-    return { ...view(row), members: tables.Users.filter((u) => u.Status !== 'Deleted' && gone(live.get(String(u.ID)))).map((u) => ({ id: u.ID, name: u.FullName, username: u.Username, userType: u.UserType })), content };
+    return { ...view(row), members: tables.Users.filter((u) => u.Status !== 'Deleted' && gone(live.get(String(u.ID)))).map((u) => ({ id: u.ID, name: u.OrgName || u.FullName, username: u.Username, userType: u.UserType })), content };
   }
   async function putBack(table, rows) {
     const have = by(await db.all(table), 'ID'); let n = 0;
@@ -74,7 +74,7 @@ export function createBackup(ctx) {
       if (!gone(cur)) throw conflict(cur.DeletedBy === 'self' ? 'ສະມາຊິກລຶບບັນຊີດ້ວຍຕົນເອງ ຈຶ່ງກູ້ຄືນບໍ່ໄດ້' : 'ສະມາຊິກຄົນນີ້ຍັງຢູ່');
       const others = all.filter((u) => u.Status !== 'Deleted' && !same(u.ID, memberId));
       if (others.some((u) => String(u.Username).toLowerCase() === String(old.Username).toLowerCase())) throw conflict('ມີຄົນອື່ນໃຊ້ຊື່ຜູ້ໃຊ້ນີ້ແລ້ວ');
-      if (others.some((u) => samePhone(u.Phone, old.Phone))) throw conflict('ເບີໂທນີ້ມີບັນຊີໃໝ່ແລ້ວ');
+      if (others.some((u) => (u.UserType === 'Org') === (old.UserType === 'Org') && samePhone(u.Phone, old.Phone))) throw conflict('ເບີໂທນີ້ມີບັນຊີໃໝ່ແລ້ວ');
       const hasDoc = !!old.DocID && !!(await files.readDocument(old.DocID));
       const rec = { ...old, FcmTokens: '[]', WebPush: '[]', DeletedBy: '', PhotoURL: await photo(old.PhotoURL), DocID: hasDoc ? old.DocID : '',
         ...(!hasDoc && old.DocStatus === 'Pending' && { DocStatus: '', DocType: '' }) };
@@ -86,6 +86,11 @@ export function createBackup(ctx) {
     for (const r of await db.all('Requests')) if (same(r.VolunteerID, memberId)) await db.update('Requests', r.ID, { VolunteerName: old.FullName });
     for (const s of tables.Service || []) if (same(s.VolunteerID, memberId)) await db.update('Service', s.ID, { VolunteerID: old.ID });
     await putBack('Certificates', (tables.Certificates || []).filter((c) => same(c.UserID, memberId)));
+    const alive = async (list, url) => { const out = []; for (const x of parseList(list)) if (await photo(url(x))) out.push(x); return JSON.stringify(out); }, nt = [];
+    for (const n of tables.Notices || []) if (same(n.OrgID, memberId)) nt.push({ ...n, Images: await alive(n.Images, (x) => x), Files: await alive(n.Files, (x) => x.url) });
+    await putBack('Notices', nt);
+    const there = by(await db.all('Notices'), 'ID'), people = by(await db.all('Users'), 'ID');
+    await putBack('Joins', (tables.Joins || []).filter((j) => there.has(String(j.NoticeID)) && (same(j.UserID, memberId) || nt.some((n) => same(n.ID, j.NoticeID))) && !['Deleted', undefined].includes(people.get(String(j.UserID))?.Status)));
     const posts = by(await db.all('Posts'), 'ID');
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await putBack(t, tables[t].filter((x) => same(x.UserID, memberId) && posts.has(String(x.PostID))));
     ctx.events.toAll({ type: 'requests' });

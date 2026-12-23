@@ -342,18 +342,44 @@ test('ຊົ່ວໂມງອາສາ, ໃບຢັ້ງຢືນ, ລາຍ�
   const bk = (await ok('GET', '/admin/backups', { token }))[0]; await ok('POST', `/admin/backups/${bk.id}/members/${v.user.id}`, { token });
   const v2 = await ok('POST', '/auth/login', { body: { username: 'cvol', password: 'password9' } }); assert.equal((await ok('GET', '/me/service', { token: v2.token })).jobs.length, 2);
 });
-test('ລົງໃນນາມສ່ວນຕົວ ຫຼື ສະມາຄົມ', async () => {
-  const b = { username: 'cso1', password: 'password9', fullName: 'ຜູ້ຕາງໜ້າ', age: 40, gender: 'ຍິງ', phone: '02066665555', userType: 'Volunteer', acceptPolicy: true, ...ID, accountType: 'CSO', orgName: 'ສະມາຄົມ ກ', documentType: 'ໃບອະນຸຍາດສະມາຄົມ' };
-  for (const w of [{ orgName: '' }, { accountType: 'X' }, { accountType: 'Person' }]) assert.equal((await call('POST', '/auth/register', { body: { ...b, ...w } })).status, 400);
-  const r = await ok('POST', '/auth/register', { body: b }); assert.equal(r.user.accountType, 'CSO'); assert.equal(r.user.orgName, 'ສະມາຄົມ ກ');
-  const p = await signup('person1', 'Helper'); assert.equal(p.user.accountType, 'Person'); assert.equal(p.user.orgName, '');
-  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } }), rows = await ok('GET', '/admin/members', { token });
-  assert.equal(rows.find((m) => m.id === r.user.id).org, 'ສະມາຄົມ ກ'); assert.equal(rows.find((m) => m.id === p.user.id).org, '');
-  await ok('POST', `/admin/members/${r.user.id}/verify`, { token, body: { status: 'Verified' } });
-  const q = await ok('POST', '/requests', { token: p.token, body: newReq() }); assert.equal((await ok('POST', `/requests/${q.id}/accept`, { token: r.token })).volunteer.org, 'ສະມາຄົມ ກ');
-  assert.equal((await ok('PATCH', '/me', { token: r.token, body: { accountType: 'CSO', orgName: 'ສະມາຄົມ ກ' } })).documentStatus, 'Verified');
-  const c = await ok('PATCH', '/me', { token: r.token, body: { accountType: 'CSO', orgName: 'ສະມາຄົມ ຂ' } }); assert.equal(c.documentStatus, ''); assert.equal(c.canHelp, false);
-  assert.equal((await ok('PATCH', '/me', { token: r.token, body: { accountType: 'Person' } })).orgName, '');
+test('ອົງກອນ: 1 ບັນຊີ, ປະກາດ, ສະໝັກເຂົ້າຮ່ວມ', async () => {
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } });
+  const b = { username: 'org1', password: 'password9', fullName: 'ຜູ້ຕາງໜ້າ', phone: '02066665555', acceptPolicy: true, document: ID.document, accountType: 'CSO', orgName: 'ສະມາຄົມ ກ ຂ' };
+  assert.equal((await call('POST', '/auth/register', { body: { ...b, orgName: 'ສະມາຄົມ' } })).status, 400); assert.equal((await call('POST', '/auth/register', { body: { ...b, document: '' } })).status, 400);
+  const o = await ok('POST', '/auth/register', { body: b }); assert.equal(o.user.userType, 'Org'); assert.equal(o.user.documentType, 'ໃບອະນຸຍາດອົງກອນ');
+  assert.equal((await call('POST', '/auth/register', { body: { ...b, username: 'org2', phone: '02066665554', orgName: ' ກຂ ' } })).body.error.code, 'org_taken');
+  await ok('POST', '/auth/register', { body: { ...b, ...ID, accountType: 'Person', userType: 'Helper', username: 'rep1', age: 40, gender: 'ຍິງ' } });      // ເບີດຽວກັບອົງກອນ ແຕ່ເປັນບັນຊີສ່ວນຕົວ
+  assert.equal((await call('POST', '/requests', { token: o.token, body: newReq() })).status, 403); assert.equal((await call('PATCH', '/admin/members/' + o.user.id, { token, body: { userType: 'Volunteer' } })).status, 400);
+  const day = (n) => ctx.now(new Date(Date.now() + n * 86400000)).slice(0, 10), body = { kind: 'Training', title: 'ຝຶກອົບຮົມ', content: 'ເນື້ອຫາ', phone: '02066665555', startDate: day(1), startTime: '09:00', seats: 1 };
+  assert.equal((await call('POST', '/notices', { token: o.token, body })).body.error.code, 'unverified');
+  await ok('POST', `/admin/members/${o.user.id}/verify`, { token, body: { status: 'Verified' } });
+  const v = await signup('jvol', 'Volunteer'), h = await signup('jhelp', 'Helper'); assert.equal((await call('POST', '/notices', { token: v.token, body })).status, 403);
+  // ໄຟລ໌ແນບ
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), crypto.randomBytes(900 * 1024)]), f = await ok('POST', '/me/files?name=' + encodeURIComponent('ແຜນ ງານ.pdf'), { token: o.token, raw: pdf });
+  for (const bad of ['MZ evil', '<html>', 'PK\x03\x04[Content_Types].xml word/vbaProject.bin']) assert.equal((await call('POST', '/me/files?name=x.docx', { token: o.token, raw: Buffer.from(bad) })).status, 400);
+  assert.equal((await call('POST', '/me/files?name=x.pdf', { token: v.token, raw: pdf })).status, 404);
+  const res = await fetch(base + f.url); assert.match(res.headers.get('content-disposition'), /^attachment;.*UTF-8''%E0/); assert.deepEqual(Buffer.from(await res.arrayBuffer()), pdf);
+  const img = (await ok('POST', '/me/uploads', { token: o.token, raw: PNG })).url, theirs = (await ok('POST', '/me/uploads', { token: v.token, raw: PNG })).url;
+  for (const w of [{ kind: 'X' }, { title: '' }, { phone: '' }, { startDate: '2020-01-01' }, { endDate: '2020-01-01' }, { images: [theirs] }, { mapUrl: 'javascript:1' }, { files: [{ url: '/files/x', name: 'a' }] }]) assert.equal((await call('POST', '/notices', { token: o.token, body: { ...body, ...w } })).status, 400, JSON.stringify(w));
+  sent.length = 0; const n = await ok('POST', '/notices', { token: o.token, body: { ...body, images: [img], files: [f], mapUrl: 'https://maps.app.goo.gl/x' } });
+  assert.ok(sent.find((s) => s.to === 'helpers').ids.includes(h.user.id)); sent.length = 0; const n2 = await ok('POST', '/notices', { token: o.token, body: { ...body, kind: 'Support', seats: '' } }); assert.ok(!sent.some((s) => s.to === 'helpers'), 'ແຈ້ງເຕືອນມື້ລະເທື່ອ');
+  // ຄົນນອກເບິ່ງໄດ້, ສະໝັກ, ທີ່ນັ່ງ
+  const pub = await ok('GET', '/notices/' + n.id); assert.equal(pub.org.name, 'ສະມາຄົມ ກ ຂ'); assert.equal(pub.files[0].name, 'ແຜນ ງານ.pdf'); assert.equal((await ok('GET', '/notices')).length, 2);
+  assert.equal((await call('POST', `/notices/${n.id}/join`, { body: {} })).status, 401);
+  const rs = await Promise.all([v, h].map((x) => call('POST', `/notices/${n.id}/join`, { token: x.token, body: { message: 'ໃຊ້ລໍ້ເລື່ອນ' } }))); assert.deepEqual(rs.map((r) => r.status).sort(), [200, 409]);
+  const win = rs[0].status === 200 ? v : h, lose = win === v ? h : v;
+  assert.equal((await call('GET', `/notices/${n.id}/attendees`, { token: lose.token })).status, 403); const at = await ok('GET', `/notices/${n.id}/attendees`, { token: o.token }); assert.equal(at[0].message, 'ໃຊ້ລໍ້ເລື່ອນ');
+  assert.equal((await ok('GET', '/me/notices', { token: win.token })).length, 1);
+  sent.length = 0; await ctx.notices.remind(); await ctx.notices.remind(); assert.equal(sent.filter((s) => s.to === win.user.id).length, ctx.now().slice(11, 16) >= '09:00' ? 1 : 0);
+  sent.length = 0; await ok('PUT', '/notices/' + n.id, { token: o.token, body: { ...body, place: 'ບ່ອນໃໝ່', images: [], files: [f] } }); assert.ok(sent.some((s) => s.to === win.user.id)); assert.equal((await fetch(base + img)).status, 404);
+  // ລາຍງານ ແລະ ຜູ້ດູແລ
+  await ok('POST', `/notices/${n2.id}/report`, { token: v.token, body: { reason: 'ຂໍເງິນ ຫຼື ຫຼອກລວງ', detail: 'x' } }); assert.equal((await ok('GET', '/admin/reports', { token })).find((r) => r.noticeId === n2.id).target.name, 'ສະມາຄົມ ກ ຂ');
+  await ok('PATCH', '/admin/notices/' + n2.id, { token, body: { hidden: true, note: 'ກວດ' } }); assert.equal((await call('GET', '/notices/' + n2.id)).status, 404); assert.equal((await call('POST', `/notices/${n2.id}/open`, { token: o.token, body: { open: true } })).status, 403);
+  // ປ່ຽນຊື່ = ກວດຄືນ, ປະກາດຖືກເຊື່ອງຊົ່ວຄາວ
+  assert.equal((await ok('PATCH', '/me', { token: o.token, body: { orgName: 'ສະມາຄົມ ຄ' } })).documentStatus, ''); assert.equal((await ok('GET', '/notices')).length, 0);
+  // ລຶບ ແລະ ກູ້ຄືນ
+  await ok('DELETE', '/admin/members/' + o.user.id, { token }); assert.equal((await ctx.db.all('Joins')).length, 0); assert.equal((await fetch(base + f.url)).status, 404);
+  const bk = (await ok('GET', '/admin/backups', { token }))[0]; await ok('POST', `/admin/backups/${bk.id}/members/${o.user.id}`, { token }); const back = (await ctx.db.find('Notices', n.id)); assert.equal(back.Files, '[]'); assert.equal((await ctx.db.all('Joins')).length, 1);
 });
 test('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອຖືກລັອກ', async () => {
   for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { body: { username: 'vol1', password: 'x' } });

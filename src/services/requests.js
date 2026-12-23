@@ -81,7 +81,7 @@ export function createRequests(ctx) {
   }
 
   async function create(me, b) {
-    if (me.UserType === 'Volunteer') throw forbidden('ບັນຊີອາສາສະໝັກສົ່ງຄຳຂໍບໍ່ໄດ້');
+    if (me.UserType !== 'Helper') throw forbidden(me.UserType === 'Org' ? 'ບັນຊີອົງກອນໃຊ້ “ປະກາດ” ແທນການສົ່ງຄຳຂໍ' : 'ບັນຊີອາສາສະໝັກສົ່ງຄຳຂໍບໍ່ໄດ້');
     const mode = oneOf(b?.mode ?? 'Offline', HELP_MODES, 'ຮູບແບບການຊ່ວຍເຫຼືອ'), voice = b?.voice ? files.fromBase64(b.voice, 'audio', 'ສຽງ') : null;
     const need = voice || mode === 'Online' ? 0 : 1;                 // ມີສຽງ ຫຼື ຊ່ວຍທາງອອນລາຍ: ບໍ່ບັງຄັບສະຖານທີ່
     const rec = {

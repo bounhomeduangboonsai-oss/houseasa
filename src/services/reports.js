@@ -21,10 +21,17 @@ export function createReports(ctx) {
     await db.insert('Reports', rec, { check: (rows) => { if (rows.some((x) => x.Status === 'Open' && same(x.ReporterID, me.ID) && same(x.RequestID, r.ID) && same(x.TargetID, target))) throw conflict('ທ່ານລາຍງານແລ້ວ ຜູ້ດູແລກຳລັງກວດ'); } });
     ctx.admin.alert({ title: 'ມີລາຍງານບັນຫາໃໝ່', body: rec.Reason, path: 'admin#/reports' });     // ບໍ່ໃສ່ລາຍລະອຽດໃນໜ້າຈໍລັອກ
   }
+  async function createForNotice(me, noticeId, b) {
+    const n = await db.find('Notices', noticeId); if (!n) throw notFound('ບໍ່ພົບປະກາດນີ້'); if (same(n.OrgID, me.ID)) throw forbidden();
+    const rec = { ReporterID: me.ID, TargetID: n.OrgID, RequestID: '', NoticeID: n.ID, Topic: 'ປະກາດ: ' + n.Title, Reason: oneOf(b?.reason, REASONS, 'ເຫດຜົນ'), Detail: text(b?.detail, 'ລາຍລະອຽດ', { max: 1500, multiline: true }), Status: 'Open', Note: '', CreatedAt: now(), ClosedAt: '' };
+    if (limiter.hit('report:' + me.ID, 86400000) > 10) throw tooMany();
+    await db.insert('Reports', rec, { check: (rows) => { if (rows.some((x) => x.Status === 'Open' && same(x.ReporterID, me.ID) && same(x.NoticeID, n.ID))) throw conflict('ທ່ານລາຍງານແລ້ວ ຜູ້ດູແລກຳລັງກວດ'); } });
+    ctx.admin.alert({ title: 'ມີລາຍງານບັນຫາໃໝ່', body: rec.Reason, path: 'admin#/reports' });
+  }
   async function list() {
     const people = by(await db.all('Users'), 'ID'), rows = await db.all('Reports');
-    const who = (id) => { const u = people.get(String(id)); return { id: Number(id), name: u?.FullName || 'ບັນຊີທີ່ລຶບແລ້ວ', phone: String(u?.Phone || ''), userType: u?.UserType || 'Deleted', status: u?.Status || 'Deleted', reports: rows.filter((x) => same(x.TargetID, id)).length }; };
-    return rows.sort((a, b) => (b.Status === 'Open') - (a.Status === 'Open') || b.ID - a.ID).map((x) => ({ id: x.ID, open: x.Status === 'Open', reason: x.Reason, detail: x.Detail, topic: x.Topic, requestId: x.RequestID, note: x.Note, createdAt: x.CreatedAt, closedAt: x.ClosedAt, reporter: who(x.ReporterID), target: who(x.TargetID) }));
+    const who = (id) => { const u = people.get(String(id)); return { id: Number(id), name: u?.OrgName || u?.FullName || 'ບັນຊີທີ່ລຶບແລ້ວ', phone: String(u?.Phone || ''), userType: u?.UserType || 'Deleted', status: u?.Status || 'Deleted', reports: rows.filter((x) => same(x.TargetID, id)).length }; };
+    return rows.sort((a, b) => (b.Status === 'Open') - (a.Status === 'Open') || b.ID - a.ID).map((x) => ({ id: x.ID, open: x.Status === 'Open', reason: x.Reason, detail: x.Detail, topic: x.Topic, requestId: x.RequestID, noticeId: x.NoticeID || '', note: x.Note, createdAt: x.CreatedAt, closedAt: x.ClosedAt, reporter: who(x.ReporterID), target: who(x.TargetID) }));
   }
   async function close(id, b) {
     const note = text(b?.note ?? '', 'ບັນທຶກ', { min: 0, max: 500, multiline: true });
@@ -37,5 +44,5 @@ export function createReports(ctx) {
   const find = async (id) => { const r = await db.find('Reports', id); if (!r) throw notFound(); return r; };
   const messages = async (id) => ctx.chat.forReport(await find(id));
   const voice = async (id, messageId) => ctx.chat.reportVoice(await find(id), messageId);
-  return { create, list, close, messages, voice };
+  return { create, createForNotice, list, close, messages, voice };
 }

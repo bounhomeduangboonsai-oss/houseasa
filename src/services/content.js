@@ -113,7 +113,7 @@ export function createContent(ctx) {
     await post(id);
     if (limiter.count('cm:' + me.ID) >= 30) throw tooMany();
     limiter.hit('cm:' + me.ID, 600000);
-    await db.insert('PostComments', { PostID: Number(id), UserID: me.ID, UserName: me.FullName, PhotoURL: '', Text: t, CreatedAt: now() });
+    await db.insert('PostComments', { PostID: Number(id), UserID: me.ID, UserName: me.OrgName || me.FullName, PhotoURL: '', Text: t, CreatedAt: now() });
     events.toAll({ type: 'comments', id: Number(id) });
   }
   async function removeComment(id, me /* null = ຜູ້ດູແລ */) {

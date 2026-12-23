@@ -1,5 +1,6 @@
 import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage, choice, modeText, DOC_STATUS, HOURS, orgTag } from './lib.js';
 import { longDay, monthName } from './certificate.js';
+import { kindName } from './notices.js';
 import { player, play } from './voice.js';
 import { isNative, enablePush, disablePush, thisDevice, pushState } from './push.js';
 
@@ -8,8 +9,8 @@ let token = ''; try { token = sessionStorage.getItem(KEY) || ''; } catch { /* �
 const setToken = (t) => { token = t; try { t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY); } catch { /* ໂໝດສ່ວນຕົວ */ } };
 const open = createApi({ base: '/api', getToken: () => '', onExpired: () => {} });
 const api = createApi({ base: '/api/admin', getToken: () => token, onExpired: (e) => { setToken(''); toast(e.message, { kind: 'error' }); render(); } });
-const TYPE = { Helper: 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ', Volunteer: 'ອາສາສະໝັກ' };
-const NAV = [['overview', 'gauge', 'ພາບລວມ'], ['members', 'users', 'ສະມາຊິກ'], ['requests', 'list', 'ຄຳຂໍ'], ['reports', 'shield', 'ລາຍງານບັນຫາ'], ['certificates', 'star', 'ໃບຢັ້ງຢືນ'], ['monthly', 'log', 'ລາຍງານປະຈຳເດືອນ'], ['posts', 'news', 'ຂ່າວ'], ['project', 'map', 'ຂໍ້ມູນໂຄງການ'], ['texts', 'text', 'ຂໍ້ຄວາມ ແລະ ໂລໂກ້'], ['about', 'info', 'ກ່ຽວກັບໂຄງການ'], ['contacts', 'contact', 'ຊ່ອງທາງຕິດຕໍ່'], ['backups', 'download', 'ສຳຮອງຂໍ້ມູນ'], ['log', 'log', 'ບັນທຶກການແກ້ໄຂ']];
+const TYPE = { Helper: 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ', Volunteer: 'ອາສາສະໝັກ', Org: 'ອົງກອນ' };
+const NAV = [['overview', 'gauge', 'ພາບລວມ'], ['members', 'users', 'ສະມາຊິກ'], ['requests', 'list', 'ຄຳຂໍ'], ['reports', 'shield', 'ລາຍງານບັນຫາ'], ['certificates', 'star', 'ໃບຢັ້ງຢືນ'], ['monthly', 'log', 'ລາຍງານປະຈຳເດືອນ'], ['notices', 'megaphone', 'ປະກາດອົງກອນ'], ['posts', 'news', 'ຂ່າວ'], ['project', 'map', 'ຂໍ້ມູນໂຄງການ'], ['texts', 'text', 'ຂໍ້ຄວາມ ແລະ ໂລໂກ້'], ['about', 'info', 'ກ່ຽວກັບໂຄງການ'], ['contacts', 'contact', 'ຊ່ອງທາງຕິດຕໍ່'], ['backups', 'download', 'ສຳຮອງຂໍ້ມູນ'], ['log', 'log', 'ບັນທຶກການແກ້ໄຂ']];
 let data = {}, alerts = {};
 const KIND = { daily: 'ປະຈຳມື້', delete: 'ກ່ອນລຶບ', manual: 'ສຳຮອງເອງ' };
 const PART = { Posts: 'ຂ່າວ', AboutTopics: 'ກ່ຽວກັບໂຄງການ', ComplaintTopics: 'ຫົວຂໍ້ຕິດຕໍ່', ComplaintSubTopics: 'ລາຍການຕິດຕໍ່' };
@@ -17,9 +18,9 @@ const err = html`<p class="form-error" role="alert"></p>`;
 
 const memberRows = () => {
   const q = ($('#f-q')?.value || '').trim().toLowerCase(), t = $('#type')?.value || '';
-  const list = data.members.filter((m) => (!t || (t === 'Suspended' ? m.status === t : t === 'Pending' ? m.documentStatus === t : t === 'CSO' ? !!m.org : t === 'Person' ? !m.org : m.userType === t)) && (!q || [m.fullName, m.username, m.phone, m.org].some((x) => String(x).toLowerCase().includes(q))));
+  const list = data.members.filter((m) => (!t || (t === 'Suspended' ? m.status === t : t === 'Pending' ? m.documentStatus === t : m.userType === t)) && (!q || [m.fullName, m.username, m.phone, m.org].some((x) => String(x).toLowerCase().includes(q))));
   return html`<div class="scroll"><table class="cards"><caption>${list.length} ຄົນ</caption><thead><tr><th>ຊື່</th><th>ປະເພດ</th><th>ເບີໂທ</th><th>ເອກະສານ</th><th>ຄະແນນ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>
-    ${list.slice(0, 200).map((m) => html`<tr><td><strong>${m.fullName}</strong><small>${m.username}, ${m.age} ປີ, ${m.gender}</small>${orgTag(m)}${m.status === 'Suspended' && html`<span class="off">ຖືກລະງັບ</span>`}</td><td>${TYPE[m.userType] || m.userType}<small>${m.userType === 'Volunteer' ? 'ຊ່ວຍ ' + m.helped : 'ໄດ້ຮັບ ' + m.received} ຄັ້ງ</small></td><td>${m.phone}<small>${modeText(m.helpModes)}</small></td><td>${DOC_STATUS[m.documentStatus]}<small>${m.documentType}</small></td><td>${stars(m.rating)}</td><td><button type="button" class="btn small" data-do="member" data-id="${m.id}">ຈັດການ<span class="sr"> ${m.fullName}</span></button></td></tr>`)}</tbody></table></div>${list.length > 200 && html`<p class="soft">ສະແດງ 200 ຄົນທຳອິດ. ໃຊ້ຊ່ອງຄົ້ນຫາເພື່ອຊອກຕໍ່.</p>`}`;
+    ${list.slice(0, 200).map((m) => html`<tr><td><strong>${m.org || m.fullName}</strong><small>${m.username}, ${m.org ? 'ຜູ້ຕາງໜ້າ ' + m.fullName : `${m.age} ປີ, ${m.gender}`}</small>${m.status === 'Suspended' && html`<span class="off">ຖືກລະງັບ</span>`}</td><td>${TYPE[m.userType] || m.userType}${!m.org && html`<small>${m.userType === 'Volunteer' ? 'ຊ່ວຍ ' + m.helped : 'ໄດ້ຮັບ ' + m.received} ຄັ້ງ</small>`}</td><td>${m.phone}<small>${modeText(m.helpModes)}</small></td><td>${DOC_STATUS[m.documentStatus]}<small>${m.documentType}</small></td><td>${stars(m.rating)}</td><td><button type="button" class="btn small" data-do="member" data-id="${m.id}">ຈັດການ<span class="sr"> ${m.fullName}</span></button></td></tr>`)}</tbody></table></div>${list.length > 200 && html`<p class="soft">ສະແດງ 200 ຄົນທຳອິດ. ໃຊ້ຊ່ອງຄົ້ນຫາເພື່ອຊອກຕໍ່.</p>`}`;
 };
 const requestRows = () => {
   const s = $('#status')?.value || '', list = data.requests.filter((r) => !s || r.status === s);
@@ -33,14 +34,14 @@ const views = {
     return html`<h1 tabindex="-1">ພາບລວມ</h1>
       <div class="nudge">${icon('bell')}<p>${on ? 'ອຸປະກອນນີ້ຮັບແຈ້ງເຕືອນຜູ້ດູແລຢູ່: ສະມາຊິກໃໝ່, ເອກະສານລໍຖ້າກວດ ແລະ ລາຍງານບັນຫາ' : can === 'unsupported' ? 'browser ນີ້ບໍ່ຮອງຮັບການແຈ້ງເຕືອນ. ໃຊ້ Chrome ຫຼື ແອັບເຮົາອາສາ' : can === 'denied' ? 'ການແຈ້ງເຕືອນຖືກປິດໄວ້ໃນການຕັ້ງຄ່າຂອງ browser' : 'ຮັບແຈ້ງເຕືອນໃນອຸປະກອນນີ້ ເມື່ອມີສະມາຊິກໃໝ່, ເອກະສານ ຫຼື ລາຍງານບັນຫາ'}</p>${on ? html`<button type="button" class="btn small" data-do="push-off">ປິດແຈ້ງເຕືອນ</button>` : !['unsupported', 'denied'].includes(can) && html`<button type="button" class="btn small primary" data-do="push-on">ເປີດແຈ້ງເຕືອນຜູ້ດູແລ</button>`}</div>
       <h2>ຄຳຂໍ</h2><dl class="figures"><div><dt>ລໍຖ້າອາສາສະໝັກ</dt><dd>${o.requests.pending}</dd></div><div><dt>ກຳລັງຊ່ວຍເຫຼືອ</dt><dd>${o.requests.accepted}</dd></div><div><dt>ຊ່ວຍສຳເລັດທັງໝົດ</dt><dd>${o.members.helped}</dd></div><div><dt>ຄະແນນສະເລ່ຍ</dt><dd>${o.rating.count ? o.rating.average : '–'}</dd></div></dl>
-      <h2>ສະມາຊິກ</h2><dl class="figures"><div><dt>ອາສາສະໝັກ</dt><dd>${o.members.volunteers}</dd></div><div><dt>ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</dt><dd>${o.members.helpers}</dd></div><div><dt>ສະມາຄົມ (CSO)</dt><dd>${o.members.orgs}</dd></div><div><dt>ລໍຖ້າກວດເອກະສານ</dt><dd>${s.documentsWaiting}</dd></div><div><dt>ອຸປະກອນຮັບແຈ້ງເຕືອນ</dt><dd>${s.devices}</dd></div><div><dt>ເປີດແອັບຢູ່ຕອນນີ້</dt><dd>${s.online}</dd></div></dl>
+      <h2>ສະມາຊິກ</h2><dl class="figures"><div><dt>ອາສາສະໝັກ</dt><dd>${o.members.volunteers}</dd></div><div><dt>ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</dt><dd>${o.members.helpers}</dd></div><div><dt>ອົງກອນ (CSO)</dt><dd>${o.members.orgs}</dd></div><div><dt>ລໍຖ້າກວດເອກະສານ</dt><dd>${s.documentsWaiting}</dd></div><div><dt>ອຸປະກອນຮັບແຈ້ງເຕືອນ</dt><dd>${s.devices}</dd></div><div><dt>ເປີດແອັບຢູ່ຕອນນີ້</dt><dd>${s.online}</dd></div></dl>
       ${o.waiting.length > 0 && html`<h2>ລໍຖ້າດົນທີ່ສຸດ</h2><div class="scroll"><table><tbody>${o.waiting.map((r) => html`<tr><td><strong>${r.topic}</strong><small>${r.requester?.name}</small></td><td>${ago(r.createdAt)}</td></tr>`)}</tbody></table></div>`}
       <h2>ລະບົບ</h2><div class="block"><p>${s.database}</p><p>ສຳຮອງຂໍ້ມູນຫຼ້າສຸດ: ${s.lastBackup ? ago(s.lastBackup) : 'ຍັງບໍ່ມີ'}</p><p>ແຈ້ງເຕືອນແອັບ Android: ${s.androidPush ? 'ພ້ອມໃຊ້' : 'ຍັງບໍ່ໄດ້ຕັ້ງຄ່າ Firebase'}</p><p>${s.retentionDays > 0 ? `ຄຳຂໍທີ່ສຳເລັດ ຫຼື ຍົກເລີກ ຖືກລຶບອັດຕະໂນມັດຫຼັງ ${s.retentionDays} ວັນ` : 'ບໍ່ລຶບຄຳຂໍເກົ່າ'}</p>
         <div class="inline"><button type="button" class="btn small" data-do="reload">${icon('refresh')}ອ່ານຖານຂໍ້ມູນໃໝ່</button>${s.driveFiles > 0 && html`<button type="button" class="btn small primary" data-do="drive">ຍ້າຍ ${s.driveFiles} ໄຟລ໌ອອກຈາກ Google Drive</button>`}</div><p class="hint">ກົດ “ອ່ານຖານຂໍ້ມູນໃໝ່” ຫຼັງຈາກແກ້ຂໍ້ມູນໃນ Firebase Console ໂດຍກົງ.</p></div>`;
   },
   async members() {
     data.members = await api('GET', '/members');
-    return html`<h1 tabindex="-1">ສະມາຊິກ</h1><div class="tools">${field('q', 'ຄົ້ນຫາຊື່, ສະມາຄົມ ຫຼື ເບີໂທ', { type: 'search', required: false })}<div><label for="type">ສະແດງ</label><select id="type"><option value="">ທັງໝົດ</option><option value="Volunteer">ອາສາສະໝັກ</option><option value="Helper">ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</option><option value="Person">ໃນນາມສ່ວນຕົວ</option><option value="CSO">ໃນນາມສະມາຄົມ (CSO)</option><option value="Pending">ລໍຖ້າກວດເອກະສານ</option><option value="Suspended">ຖືກລະງັບ</option></select></div>${exporter('members')}</div><div id="rows">${memberRows()}</div>`;
+    return html`<h1 tabindex="-1">ສະມາຊິກ</h1><div class="tools">${field('q', 'ຄົ້ນຫາຊື່, ອົງກອນ ຫຼື ເບີໂທ', { type: 'search', required: false })}<div><label for="type">ສະແດງ</label><select id="type"><option value="">ທັງໝົດ</option><option value="Volunteer">ອາສາສະໝັກ</option><option value="Helper">ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</option><option value="Org">ອົງກອນ (CSO)</option><option value="Pending">ລໍຖ້າກວດເອກະສານ</option><option value="Suspended">ຖືກລະງັບ</option></select></div>${exporter('members')}</div><div id="rows">${memberRows()}</div>`;
   },
   async requests() {
     data.requests = await api('GET', '/requests');
@@ -84,12 +85,16 @@ const views = {
   async reports() {
     data.reports = await api('GET', '/reports');
     const who = (l, p) => html`<div><dt>${l}</dt><dd><strong>${p.name}</strong>${TYPE[p.userType] && html`, ${TYPE[p.userType]}`}${p.phone && html`<br><a href="tel:${p.phone.replace(/[^\d+]/g, '')}">${p.phone}</a>`}${p.status === 'Suspended' && html`<br><span class="off">ຖືກລະງັບ</span>`}</dd></div>`;
-    const item = (r) => wrap(html`<section class="block" aria-label="ລາຍງານ ${r.id}"><h2>${r.reason}</h2><p class="soft">${ago(r.createdAt)}, ໃນຄຳຂໍ “${r.topic}”</p><p class="pre">${r.detail}</p>
-      <p><button type="button" class="btn small" data-do="report-chat" data-id="${r.id}">${icon('chat')}ເບິ່ງຂໍ້ຄວາມລະຫວ່າງ 2 ຄົນ</button></p><div class="rchat"></div>
+    const item = (r) => wrap(html`<section class="block" aria-label="ລາຍງານ ${r.id}"><h2>${r.reason}</h2><p class="soft">${ago(r.createdAt)}, ${r.noticeId ? r.topic : `ໃນຄຳຂໍ “${r.topic}”`}</p><p class="pre">${r.detail}</p>
+      ${r.noticeId ? html`<p><a class="btn small" href="/#/notice/${r.noticeId}" target="_blank" rel="noopener">ເປີດປະກາດ</a></p>` : html`<p><button type="button" class="btn small" data-do="report-chat" data-id="${r.id}">${icon('chat')}ເບິ່ງຂໍ້ຄວາມລະຫວ່າງ 2 ຄົນ</button></p>`}<div class="rchat"></div>
       <dl class="who">${who('ຜູ້ລາຍງານ', r.reporter)}${who('ຜູ້ຖືກລາຍງານ', r.target)}</dl>${r.target.reports > 1 && html`<p class="off">ຄົນນີ້ຖືກລາຍງານທັງໝົດ ${r.target.reports} ຄັ້ງ</p>`}
       ${r.open ? html`<form class="stack" data-form="closeReport" data-id="${r.id}">${field('note', 'ບັນທຶກວ່າຈັດການແນວໃດ', { type: 'textarea', required: false, maxlength: 500, rows: 2, hint: 'ເຫັນສະເພາະຜູ້ດູແລ' })}${err}<div class="inline"><button class="btn primary">ປິດລາຍງານນີ້</button>${r.target.status === 'Active' && html`<button type="button" class="btn plain red" data-do="suspend" data-id="${r.target.id}" data-name="${r.target.name}">ລະງັບບັນຊີ ${r.target.name}</button>`}</div></form>` : html`<p class="soft">ປິດແລ້ວ ${ago(r.closedAt)}${r.note && html`: ${r.note}`}</p>`}</section>`);
     const o = data.reports.filter((r) => r.open), c = data.reports.filter((r) => !r.open);
     return html`<h1 tabindex="-1">ລາຍງານບັນຫາ</h1>${o.length ? o.map(item) : empty('check', 'ບໍ່ມີລາຍງານໃໝ່', 'ເມື່ອສະມາຊິກລາຍງານບັນຫາ ມັນຈະຂຶ້ນຢູ່ນີ້.')}${c.length > 0 && html`<details class="block"><summary>ປິດແລ້ວ ${c.length}</summary>${c.map(item)}</details>`}`;
+  },
+  async notices() {
+    const list = await api('GET', '/notices'), say = { Open: 'ສະແດງຢູ່', Closed: 'ອົງກອນປິດແລ້ວ', Hidden: 'ຖືກເຊື່ອງ' };
+    return html`<h1 tabindex="-1">ປະກາດຂອງອົງກອນ</h1><p class="soft">ອົງກອນທີ່ຜ່ານການກວດແລ້ວ ລົງປະກາດໄດ້ເອງ. ຖ້າບໍ່ເໝາະສົມ ໃຫ້ເຊື່ອງໄວ້.</p>${list.length ? html`<div class="scroll"><table class="cards"><thead><tr><th>ປະກາດ</th><th>ອົງກອນ</th><th>ວັນທີ</th><th>ສະຖານະ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>${list.map((n) => html`<tr><td><strong>${n.title}</strong><small>${kindName(n.kind)}, ສະໝັກ ${n.count} ຄົນ</small></td><td>${n.org.name}</td><td>${n.startDate ? longDay(n.startDate) : '–'}<small>ລົງ ${ago(n.createdAt)}</small></td><td>${n.status === 'Open' && n.past ? 'ຜ່ານໄປແລ້ວ' : say[n.status]}</td><td><a class="btn small" href="/#/notice/${n.id}" target="_blank" rel="noopener">ເປີດ<span class="sr"> ${n.title}</span></a> <button type="button" class="btn small" data-do="notice-hide" data-id="${n.id}" data-name="${n.title}" data-hide="${n.status === 'Hidden' ? '' : '1'}">${n.status === 'Hidden' ? 'ສະແດງຄືນ' : 'ເຊື່ອງ'}<span class="sr"> ${n.title}</span></button> <button type="button" class="btn small plain red" data-do="del" data-path="/notices/${n.id}" data-name="${n.title}">ລຶບ<span class="sr"> ${n.title}</span></button></td></tr>`)}</tbody></table></div>` : empty('news', 'ຍັງບໍ່ມີປະກາດ', '')}`;
   },
   async certificates() {
     const list = await api('GET', '/certificates'), wait = list.filter((c) => c.status === 'Pending'), done = list.filter((c) => c.status !== 'Pending'), say = { Issued: 'ອອກແລ້ວ', Rejected: 'ບໍ່ໄດ້ອອກ', Revoked: 'ຍົກເລີກແລ້ວ' };
@@ -102,7 +107,7 @@ const views = {
   async monthly() {
     const d = data.monthly = await api('GET', '/monthly' + (data.month ? '?month=' + data.month : '')), r = d.report, p = d.previous;
     const wait = (m) => (m === null ? '–' : m < 60 ? m + ' ນາທີ' : m < 2880 ? Math.round(m / 6) / 10 + ' ຊົ່ວໂມງ' : Math.round(m / 144) / 10 + ' ມື້');
-    const rows = [['ຄຳຂໍຄວາມຊ່ວຍເຫຼືອ', 'requests'], ['  ແບບອອນລາຍ', 'online'], ['  ແບບອັອບລາຍ', 'offline'], ['ຊ່ວຍສຳເລັດ', 'completed'], ['ຍົກເລີກ', 'cancelled'], ['ຊົ່ວໂມງອາສາ', 'hours'], ['ຄົນທີ່ໄດ້ຮັບການຊ່ວຍ', 'helped'], ['ອາສາສະໝັກທີ່ອອກຊ່ວຍ', 'volunteers'], ['ເວລາສະເລ່ຍກ່ອນມີຄົນຮັບ', 'waitMinutes', wait], ['ຄະແນນສະເລ່ຍຂອງອາສາສະໝັກ', 'rating', (x) => x ?? '–'], ['ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອໃໝ່', 'newHelpers'], ['ອາສາສະໝັກໃໝ່', 'newVolunteers']];
+    const rows = [['ຄຳຂໍຄວາມຊ່ວຍເຫຼືອ', 'requests'], ['  ແບບອອນລາຍ', 'online'], ['  ແບບອັອບລາຍ', 'offline'], ['ຊ່ວຍສຳເລັດ', 'completed'], ['ຍົກເລີກ', 'cancelled'], ['ຊົ່ວໂມງອາສາ', 'hours'], ['ຄົນທີ່ໄດ້ຮັບການຊ່ວຍ', 'helped'], ['ອາສາສະໝັກທີ່ອອກຊ່ວຍ', 'volunteers'], ['ເວລາສະເລ່ຍກ່ອນມີຄົນຮັບ', 'waitMinutes', wait], ['ຄະແນນສະເລ່ຍຂອງອາສາສະໝັກ', 'rating', (x) => x ?? '–'], ['ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອໃໝ່', 'newHelpers'], ['ອາສາສະໝັກໃໝ່', 'newVolunteers'], ['ອົງກອນໃໝ່', 'newOrgs'], ['ປະກາດຂອງອົງກອນ', 'notices'], ['ຄົນສະໝັກເຂົ້າຮ່ວມປະກາດ', 'joins']];
     const val = (o, k, f) => (f ? f(o[k]) : String(o[k])), name = monthName(r.month) + (r.month === d.current ? ' (ຍັງບໍ່ຈົບເດືອນ)' : '');
     data.reportRows = rows.map(([l, k, f]) => [l.trim(), val(r, k, f), p ? val(p, k, f) : '']);
     data.reportText = `ລາຍງານໂຄງການ ເຮົາອາສາ ເດືອນ${name}\n\nໃນເດືອນນີ້ ມີຄຳຂໍຄວາມຊ່ວຍເຫຼືອ ${r.requests} ຄຳຂໍ. ອາສາສະໝັກ ${r.volunteers} ຄົນ ຊ່ວຍສຳເລັດ ${r.completed} ຄັ້ງ ໃຫ້ ${r.helped} ຄົນ, ລວມ ${r.hours} ຊົ່ວໂມງອາສາ.${r.rating !== null ? ` ຜູ້ຮັບການຊ່ວຍໃຫ້ຄະແນນສະເລ່ຍ ${r.rating} ຈາກ 5.` : ''}\nມີອາສາສະໝັກໃໝ່ ${r.newVolunteers} ຄົນ ແລະ ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອໃໝ່ ${r.newHelpers} ຄົນ. ປັດຈຸບັນມີສະມາຊິກທັງໝົດ ${d.members.total} ຄົນ.`;
@@ -218,6 +223,10 @@ const actions = {
   print: () => window.print(),
   'copy-report': async () => { try { await navigator.clipboard.writeText(data.reportText + '\n\n' + data.reportRows.map((r) => `${r[0]}: ${r[1]}`).join('\n')); toast('ຄັດລອກແລ້ວ ນຳໄປວາງໃນ Word ຫຼື WhatsApp ໄດ້'); } catch { toast('ຄັດລອກບໍ່ໄດ້', { kind: 'error' }); } },
   'csv-report': () => { const a = document.createElement('a'), q = (v) => '"' + String(v).replace(/"/g, '""') + '"'; a.href = URL.createObjectURL(new Blob(['\ufeff' + [['ລາຍການ', data.monthly.report.month, data.monthly.previous?.month || ''], ...data.reportRows].map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = `houseasa-${data.monthly.report.month}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); },
+  'notice-hide': async (b) => {
+    const hide = !!b.dataset.hide, sure = ask({ title: `${hide ? 'ເຊື່ອງ' : 'ສະແດງ'} “${b.dataset.name}” ບໍ?`, text: 'ອົງກອນຈະໄດ້ຮັບແຈ້ງ.', body: hide ? field('note', 'ເຫດຜົນ', { required: false, maxlength: 200 }) : '', yes: hide ? 'ເຊື່ອງປະກາດ' : 'ສະແດງຄືນ', danger: hide }), note = $('dialog #f-note');
+    if (await sure) await busy(b, async () => { await api('PATCH', '/notices/' + b.dataset.id, { hidden: hide, note: note?.value || '' }); toast(hide ? 'ເຊື່ອງແລ້ວ' : 'ສະແດງແລ້ວ'); await render(true); });
+  },
   revoke: (b) => yes({ title: `ຍົກເລີກໃບຢັ້ງຢືນຂອງ ${b.dataset.name} ບໍ?`, text: 'ລິ້ງກວດສອບຈະໃຊ້ບໍ່ໄດ້ອີກ ແລະ ລາວຈະໄດ້ຮັບແຈ້ງ.', yes: 'ຍົກເລີກໃບຢັ້ງຢືນ', danger: true }, b, async () => { await api('POST', '/certificates/' + b.dataset.id, { status: 'Revoked' }); toast('ຍົກເລີກແລ້ວ'); await render(true); }),
   'report-chat': (b) => busy(b, async () => {
     const list = await api('GET', `/reports/${b.dataset.id}/messages`), r = data.reports.find((x) => String(x.id) === b.dataset.id), box = b.closest('section').querySelector('.rchat');
@@ -246,8 +255,8 @@ const actions = {
   member: async (b) => {
     const m = data.members.find((x) => String(x.id) === b.dataset.id), d = document.createElement('dialog');
     d.setAttribute('aria-labelledby', 'mTitle');
-    d.innerHTML = html`<form method="dialog"><div class="person">${avatar(m.photoUrl)}<div><h2 id="mTitle">${m.fullName}</h2><span class="soft">${TYPE[m.userType]}, ສະໝັກ ${String(m.createdAt).slice(0, 10)}</span>${orgTag(m)}</div></div>
-      <div class="actions">${m.hasDocument && html`<button class="btn primary" value="document">${icon('eye')}ເບິ່ງ ແລະ ກວດເອກະສານ</button>`}<button class="btn" value="reset">${icon('key')}ຕັ້ງລະຫັດຜ່ານໃໝ່</button><button class="btn" value="type">${icon('users')}ປ່ຽນເປັນ${TYPE[m.userType === 'Volunteer' ? 'Helper' : 'Volunteer']}</button><button class="btn" value="status">${icon('ban')}${m.status === 'Suspended' ? 'ເປີດໃຊ້ບັນຊີ' : 'ລະງັບບັນຊີ'}</button><button class="btn plain red" value="delete">${icon('trash')}ລຶບບັນຊີຖາວອນ</button><button class="btn plain" value="">ປິດ</button></div></form>`;
+    d.innerHTML = html`<form method="dialog"><div class="person">${avatar(m.photoUrl)}<div><h2 id="mTitle">${m.org || m.fullName}</h2><span class="soft">${TYPE[m.userType]}, ສະໝັກ ${String(m.createdAt).slice(0, 10)}${m.org && `. ຜູ້ຕາງໜ້າ ${m.fullName}`}</span></div></div>
+      <div class="actions">${m.hasDocument && html`<button class="btn primary" value="document">${icon('eye')}ເບິ່ງ ແລະ ກວດເອກະສານ</button>`}<button class="btn" value="reset">${icon('key')}ຕັ້ງລະຫັດຜ່ານໃໝ່</button>${!m.org && html`<button class="btn" value="type">${icon('users')}ປ່ຽນເປັນ${TYPE[m.userType === 'Volunteer' ? 'Helper' : 'Volunteer']}</button>`}<button class="btn" value="status">${icon('ban')}${m.status === 'Suspended' ? 'ເປີດໃຊ້ບັນຊີ' : 'ລະງັບບັນຊີ'}</button><button class="btn plain red" value="delete">${icon('trash')}ລຶບບັນຊີຖາວອນ</button><button class="btn plain" value="">ປິດ</button></div></form>`;
     document.body.append(d); d.showModal();
     const v = await new Promise((r) => d.addEventListener('close', () => { d.remove(); b.focus(); r(d.returnValue); }));
     const url = '/members/' + m.id;

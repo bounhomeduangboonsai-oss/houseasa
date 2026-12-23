@@ -3,7 +3,9 @@ import { hashPassword, verifyPassword } from '../lib/security.js';
 import { same, text, oneOf, age, phone, intlPhone, imageUrl, samePhone } from '../lib/util.js';
 
 export const GENDERS = ['ຊາຍ', 'ຍິງ', 'ອື່ນໆ'];
-export const CSO_DOC = 'ໃບອະນຸຍາດສະມາຄົມ';
+export const CSO_DOC = 'ໃບອະນຸຍາດອົງກອນ';
+/** 1 ອົງກອນ 1 ບັນຊີ: ທຽບຊື່ໂດຍບໍ່ສົນຍະຫວ່າງ, ເຄື່ອງໝາຍ ແລະ ຄຳວ່າ ສະມາຄົມ/ອົງກອນ ຢູ່ໜ້າ */
+const orgKey = (s) => String(s || '').toLowerCase().replace(/[\s.,()'"“”‘’\u200b-]/g, '').replace(/^(ສະມາຄົມ|ອົງກອນ|ອົງການ)/, '');
 export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ', CSO_DOC];
 /** ຊື່ສະມາຄົມ ຖ້າລົງທະບຽນໃນນາມສະມາຄົມ, '' ຖ້າສ່ວນຕົວ (ລວມບັນຊີເກົ່າ) */
 export const orgOf = (u) => (u?.AccountType === 'CSO' ? String(u.OrgName || '') : '');
@@ -20,9 +22,12 @@ export function createUsers(ctx) {
   /** ລົງໃນນາມສ່ວນຕົວ ຫຼື ສະມາຄົມ (CSO) */
   function account(b) {
     const AccountType = oneOf(b?.accountType ?? 'Person', ['Person', 'CSO'], 'ການລົງທະບຽນໃນນາມ');
-    return { AccountType, OrgName: AccountType === 'CSO' ? text(b?.orgName, 'ຊື່ສະມາຄົມ', { max: 150 }) : '' };
+    const OrgName = AccountType === 'CSO' ? text(b?.orgName, 'ຊື່ອົງກອນ', { max: 150 }) : ''; if (OrgName && !orgKey(OrgName)) throw bad('ກະລຸນາໃສ່ຊື່ເຕັມຂອງອົງກອນ');
+    return { AccountType, OrgName };
   }
-  const docKind = (v, org) => { const t = oneOf(v, DOC_TYPES, 'ປະເພດເອກະສານ'); if (t === CSO_DOC && !org) throw bad('ໃບອະນຸຍາດສະມາຄົມ ໃຊ້ໄດ້ສະເພາະບັນຊີໃນນາມສະມາຄົມ'); return t; };
+  const taken = (rows, name, exceptId) => { if (name && rows.some((x) => !same(x.ID, exceptId) && orgKey(orgOf(x)) === orgKey(name))) throw conflict('ອົງກອນນີ້ມີບັນຊີແລ້ວ. 1 ອົງກອນ ມີໄດ້ 1 ບັນຊີ. ຖ້າທ່ານເປັນຜູ້ຮັບຜິດຊອບ ກະລຸນາຕິດຕໍ່ຜູ້ດູແລໂຄງການ', 'org_taken'); };
+  const isOrg = (u) => u.UserType === 'Org';                       // ຜູ້ຕາງໜ້າມີບັນຊີສ່ວນຕົວດ້ວຍເບີດຽວກັນໄດ້
+  const docKind = (v, org) => { const t = oneOf(v, DOC_TYPES, 'ປະເພດເອກະສານ'); if ((t === CSO_DOC) !== !!org) throw bad(org ? 'ບັນຊີອົງກອນໃຊ້ໃບອະນຸຍາດອົງກອນ' : 'ໃບອະນຸຍາດໃຊ້ໄດ້ສະເພາະບັນຊີອົງກອນ'); return t; };
   function helpModes(v) {
     const list = Array.isArray(v) ? HELP_MODES.filter((m) => v.includes(m)) : [];
     if (!list.length) throw bad('ກະລຸນາເລືອກຮູບແບບການຊ່ວຍເຫຼືອຢ່າງໜ້ອຍ 1 ຢ່າງ');
@@ -74,24 +79,25 @@ export function createUsers(ctx) {
     if (/\s/.test(username)) throw bad('ຊື່ຜູ້ໃຊ້ຕ້ອງບໍ່ມີຍະຫວ່າງ');
     const password = newPassword(body?.password);
     if (password.toLowerCase() === username.toLowerCase()) throw bad('ລະຫັດຜ່ານຕ້ອງບໍ່ຄືກັບຊື່ຜູ້ໃຊ້');
-    const ph = phone(body?.phone);
+    const ph = phone(body?.phone), acc = account(body), org = !!acc.OrgName;
     const rec = {
-      Username: username, Password: '', FullName: text(body?.fullName, 'ຊື່ ແລະ ນາມສະກຸນ', { max: 100 }), Age: age(body?.age),
-      Gender: oneOf(body?.gender, GENDERS, 'ເພດ'), Phone: ph, WhatsApp: phone(body?.whatsapp, 'ເບີ WhatsApp', false) || ph,
-      UserType: oneOf(body?.userType, ['Helper', 'Volunteer'], 'ປະເພດສະມາຊິກ'), AvgRating: 0, RatingCount: 0, CreatedAt: now(),
+      Username: username, Password: '', FullName: text(body?.fullName, 'ຊື່ ແລະ ນາມສະກຸນ', { max: 100 }), Age: org ? '' : age(body?.age),
+      Gender: org ? '' : oneOf(body?.gender, GENDERS, 'ເພດ'), Phone: ph, WhatsApp: phone(body?.whatsapp, 'ເບີ WhatsApp', false) || ph,
+      UserType: org ? 'Org' : oneOf(body?.userType, ['Helper', 'Volunteer'], 'ປະເພດສະມາຊິກ'), AvgRating: 0, RatingCount: 0, CreatedAt: now(),
       PhotoURL: '', HelpedCount: 0, ReceivedHelpCount: 0, FcmTokens: '[]', WebPush: '[]', Status: 'Active',
-      ...account(body), HelpModes: helpModes(body?.helpModes), DocType: '', DocID: '', DocStatus: '', DocNote: ''
+      ...acc, HelpModes: org ? '' : helpModes(body?.helpModes), DocType: '', DocID: '', DocStatus: '', DocNote: ''
     };
     const rules = await ctx.content.settings();
-    const photo = image(body?.photo, 'ຮູບຂອງທ່ານ', rules.RequirePhoto === 'yes');
+    const photo = image(body?.photo, 'ຮູບຂອງທ່ານ', !org && rules.RequirePhoto === 'yes');
     const doc = image(body?.document, 'ຮູບເອກະສານອ້າງອີງ', rules.RequireDocument === 'yes');
-    const docType = doc ? docKind(body?.documentType, orgOf(rec)) : '';
+    const docType = doc ? org ? CSO_DOC : docKind(body?.documentType, '') : '';
     if (body?.acceptPolicy !== true) throw bad('ກະລຸນາຍອມຮັບນະໂຍບາຍຄວາມເປັນສ່ວນຕົວກ່ອນ');
     rec.Password = await hashPassword(password);
     limiter.hit('reg:' + ip, 3600000);
     let u = await db.insert('Users', rec, { check: (rows) => {
       if (rows.some((x) => String(x.Username).toLowerCase() === username.toLowerCase())) throw conflict('ຊື່ຜູ້ໃຊ້ນີ້ຖືກໃຊ້ແລ້ວ ກະລຸນາເລືອກຊື່ອື່ນ', 'username_taken');
-      if (rows.some((x) => samePhone(x.Phone, ph))) throw conflict(DUP_PHONE, 'phone_taken');
+      taken(rows, acc.OrgName);
+      if (rows.some((x) => isOrg(x) === org && samePhone(x.Phone, ph))) throw conflict(DUP_PHONE, 'phone_taken');
     } });
     if (photo || doc) {
       const patch = {};
@@ -104,8 +110,8 @@ export function createUsers(ctx) {
         await db.remove('Users', u.ID); throw e;
       }
     }
-    ctx.impact.count({ [u.UserType === 'Volunteer' ? 'NewVolunteers' : 'NewHelpers']: 1 });
-    ctx.admin.alert({ title: doc ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${u.FullName}${orgOf(u) && ', ' + orgOf(u)} (${u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members' });
+    ctx.impact.count({ [org ? 'NewOrgs' : u.UserType === 'Volunteer' ? 'NewVolunteers' : 'NewHelpers']: 1 });
+    ctx.admin.alert({ title: doc ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${orgOf(u) || u.FullName} (${org ? 'ອົງກອນ' : u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members' });
     return { token: issue(u), user: await profile(u) };
   }
 
@@ -142,11 +148,11 @@ export function createUsers(ctx) {
     if (body.phone !== undefined) patch.Phone = phone(body.phone);
     if (body.whatsapp !== undefined) patch.WhatsApp = phone(body.whatsapp, 'ເບີ WhatsApp', false) || patch.Phone || me.Phone;
     if (body.helpModes !== undefined) patch.HelpModes = helpModes(body.helpModes);
-    if (body.accountType !== undefined) {
-      const next = account(body);
-      if (orgOf(next) !== orgOf(me)) {
+    if (body.orgName !== undefined && isOrg(me)) {
+      const next = account({ accountType: 'CSO', orgName: body.orgName });
+      if (next.OrgName !== orgOf(me)) {
         Object.assign(patch, next);
-        if (orgOf(next) && me.DocStatus) { Object.assign(patch, { DocStatus: '', DocType: '', DocID: '', DocNote: '' }); staleDoc = me.DocID; }   // ອ້າງຊື່ສະມາຄົມໃໝ່: ຕ້ອງກວດຄືນ
+        if (me.DocStatus) { Object.assign(patch, { DocStatus: '', DocType: '', DocID: '', DocNote: '' }); staleDoc = me.DocID; }   // ປ່ຽນຊື່ອົງກອນ: ຕ້ອງກວດຄືນ
       }
     }
     if (body.hidePhone !== undefined) patch.HidePhone = body.hidePhone === true ? 'yes' : '';
@@ -155,7 +161,8 @@ export function createUsers(ctx) {
       patch.PhotoURL = body.photoUrl || '';
     }
     const u = await db.lock('insert:Users', async () => {        // lock ດຽວກັບການສະໝັກ ເພື່ອກັນເບີຊ້ຳ
-      if (patch.Phone && (await db.all('Users')).some((x) => !same(x.ID, me.ID) && samePhone(x.Phone, patch.Phone))) throw conflict(DUP_PHONE, 'phone_taken');
+      taken(await db.all('Users'), patch.OrgName, me.ID);
+      if (patch.Phone && (await db.all('Users')).some((x) => !same(x.ID, me.ID) && isOrg(x) === isOrg(me) && samePhone(x.Phone, patch.Phone))) throw conflict(DUP_PHONE, 'phone_taken');
       return db.update('Users', me.ID, patch);
     });
     if (patch.PhotoURL !== undefined && me.PhotoURL !== patch.PhotoURL) await files.drop(me.PhotoURL).catch(() => {});
@@ -169,7 +176,7 @@ export function createUsers(ctx) {
     const id = await files.saveDocument(buf, 'u' + me.ID);
     const u = await db.update('Users', me.ID, { DocType: type, DocID: id, DocStatus: 'Pending', DocNote: '' });
     await files.dropDocument(me.DocID).catch(() => {});
-    ctx.admin.alert({ title: 'ມີເອກະສານລໍຖ້າກວດ', body: u.FullName, path: 'admin#/members' });
+    ctx.admin.alert({ title: 'ມີເອກະສານລໍຖ້າກວດ', body: orgOf(u) || u.FullName, path: 'admin#/members' });
     return profile(u);
   }
 
@@ -195,6 +202,7 @@ export function createUsers(ctx) {
       if (same(r.RequesterID, id)) await ctx.requests.drop(r);
       else if (same(r.VolunteerID, id)) await db.update('Requests', r.ID, { VolunteerName: 'ບັນຊີທີ່ລຶບແລ້ວ' });
     }
+    await ctx.notices.forget(id);
     await ctx.impact.forget(id);
     await ctx.chat.drop((m) => same(m.SenderID, id) || same(m.ToID, id));
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (x) => same(x.UserID, id));
@@ -208,7 +216,7 @@ export function createUsers(ctx) {
   async function stats() {
     const us = (await db.all('Users')).filter((u) => u.Status !== 'Deleted');
     const n = (t) => us.filter((u) => u.UserType === t).length;
-    return { orgs: new Set(us.map((u) => orgOf(u).trim().toLowerCase()).filter(Boolean)).size, helpers: n('Helper'), volunteers: n('Volunteer'), total: us.length, helped: us.reduce((s, u) => s + (Number(u.HelpedCount) || 0), 0) };
+    return { orgs: n('Org'), helpers: n('Helper'), volunteers: n('Volunteer'), total: us.length, helped: us.reduce((s, u) => s + (Number(u.HelpedCount) || 0), 0) };
   }
   return { register, login, authenticate, profile, ratingMap, updateMe, submitDocument, changePassword, deleteMe, erase, stats, mayHelp, helpers };
 }

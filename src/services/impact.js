@@ -5,7 +5,7 @@ import { bad, conflict, forbidden, notFound } from '../lib/errors.js';
 import { orgOf } from './users.js';
 import { same, by, text, oneOf } from '../lib/util.js';
 
-const COUNTS = ['Created', 'Online', 'Cancelled', 'NewHelpers', 'NewVolunteers', 'Accepted', 'WaitMinutes'];
+const COUNTS = ['Created', 'Online', 'Cancelled', 'NewHelpers', 'NewVolunteers', 'NewOrgs', 'Accepted', 'WaitMinutes'];
 const sum = (list, f) => Math.round(list.reduce((s, x) => s + (Number(f(x)) || 0), 0) * 10) / 10;
 export const hoursOf = (v) => {
   if (v === undefined || v === null || v === '') return 0;
@@ -23,7 +23,7 @@ export function createImpact(ctx) {
     if (await db.find('Stats', m)) return db.update('Stats', m, (s) => Object.fromEntries(Object.entries(add).map(([k, v]) => [k, (Number(s[k]) || 0) + v])));
     // ເດືອນທຳອິດທີ່ໃຊ້: ນັບຈາກຂໍ້ມູນທີ່ມີຢູ່ (ລວມລາຍການທີ່ຫາກໍ່ເກີດ)
     const rq = (await db.all('Requests')), made = rq.filter((r) => month(r.CreatedAt) === m), us = (await db.all('Users')).filter((u) => month(u.CreatedAt) === m), acc = rq.filter((r) => month(r.AcceptedAt) === m);
-    return db.insert('Stats', { Month: m, Created: made.length, Online: made.filter((r) => r.HelpMode === 'Online').length, Cancelled: rq.filter((r) => month(r.CancelledAt) === m).length, NewHelpers: us.filter((u) => u.UserType === 'Helper').length, NewVolunteers: us.filter((u) => u.UserType === 'Volunteer').length, Accepted: acc.length, WaitMinutes: Math.round(acc.reduce((s, r) => s + minutes(r.CreatedAt, r.AcceptedAt), 0)) }, { id: m });
+    return db.insert('Stats', { Month: m, Created: made.length, Online: made.filter((r) => r.HelpMode === 'Online').length, Cancelled: rq.filter((r) => month(r.CancelledAt) === m).length, NewHelpers: us.filter((u) => u.UserType === 'Helper').length, NewVolunteers: us.filter((u) => u.UserType === 'Volunteer').length, NewOrgs: us.filter((u) => u.UserType === 'Org').length, Accepted: acc.length, WaitMinutes: Math.round(acc.reduce((s, r) => s + minutes(r.CreatedAt, r.AcceptedAt), 0)) }, { id: m });
   }).catch((e) => log.warn('stats', e.message));
   const count = (add) => background(Promise.resolve(bump(add)));
 
@@ -98,7 +98,7 @@ export function createImpact(ctx) {
     return {
       month: m, requests: n.Created, online: n.Online, offline: n.Created - n.Online, cancelled: n.Cancelled, completed: sv.length, hours: sum(sv, (x) => x.Hours),
       helped: new Set(sv.map((x) => x.Who)).size, volunteers: new Set(sv.filter((x) => x.VolunteerID).map((x) => String(x.VolunteerID))).size,
-      newHelpers: n.NewHelpers, newVolunteers: n.NewVolunteers, waitMinutes: n.Accepted ? Math.round(n.WaitMinutes / n.Accepted) : null, ratings: rt.length, rating: rt.length ? sum(rt, (x) => x.Stars / rt.length) : null
+      newHelpers: n.NewHelpers, newVolunteers: n.NewVolunteers, newOrgs: n.NewOrgs, notices: (await db.all('Notices')).filter((x) => month(x.CreatedAt) === m).length, joins: (await db.all('Joins')).filter((x) => month(x.CreatedAt) === m).length, waitMinutes: n.Accepted ? Math.round(n.WaitMinutes / n.Accepted) : null, ratings: rt.length, rating: rt.length ? sum(rt, (x) => x.Stars / rt.length) : null
     };
   }
   async function reports(want) {

@@ -64,6 +64,7 @@ export function createAdmin(ctx) {
   async function editMember(id, b) {
     const u = await member(id), patch = {};
     if (b?.status !== undefined) patch.Status = oneOf(b.status, ['Active', 'Suspended'], 'ສະຖານະ');
+    if (b?.userType !== undefined && u.UserType === 'Org') throw bad('ບັນຊີອົງກອນປ່ຽນປະເພດບໍ່ໄດ້');
     if (b?.userType !== undefined) {
       patch.UserType = oneOf(b.userType, ['Helper', 'Volunteer'], 'ປະເພດສະມາຊິກ');
       if (patch.UserType !== u.UserType && (await db.all('Requests')).some((r) => ['Pending', 'Accepted'].includes(r.Status) && (same(r.RequesterID, id) || same(r.VolunteerID, id)))) throw bad('ສະມາຊິກຄົນນີ້ຍັງມີຄຳຂໍ ຫຼື ວຽກທີ່ບໍ່ສຳເລັດ ຈຶ່ງປ່ຽນປະເພດບໍ່ໄດ້');
@@ -105,8 +106,8 @@ export function createAdmin(ctx) {
   async function exportCsv(what) {
     let head, rows;
     if (what === 'members') {
-      head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ໃນນາມ', 'ຊື່ສະມາຄົມ', 'ປະເພດ', 'ຮູບແບບການຊ່ວຍເຫຼືອ', 'ເອກະສານ', 'ຜົນກວດເອກະສານ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
-      rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.org ? 'ສະມາຄົມ (CSO)' : 'ສ່ວນຕົວ', u.org, u.userType, u.helpModes.join(' + '), u.documentType, u.documentStatus, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
+      head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ໃນນາມ', 'ຊື່ອົງກອນ', 'ປະເພດ', 'ຮູບແບບການຊ່ວຍເຫຼືອ', 'ເອກະສານ', 'ຜົນກວດເອກະສານ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
+      rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.org ? 'ອົງກອນ (CSO)' : 'ສ່ວນຕົວ', u.org, u.userType, u.helpModes.join(' + '), u.documentType, u.documentStatus, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
     } else {
       head = ['ID', 'ສະຖານະ', 'ຮູບແບບ', 'ຫົວຂໍ້', 'ລາຍລະອຽດ', 'ຜູ້ຂໍ', 'ອາສາສະໝັກ', 'ຕົ້ນທາງ', 'ປາຍທາງ', 'ວັນທີ', 'ເວລາ', 'ສ້າງເມື່ອ', 'ສຳເລັດເມື່ອ'];
       rows = (await db.all('Requests')).map((r) => [r.ID, r.Status, r.HelpMode || 'Offline', r.Topic, r.Details, r.RequesterName, r.VolunteerName, r.OriginName, r.DestName, r.Date, r.Time, r.CreatedAt, r.CompletedAt]);
@@ -118,9 +119,11 @@ export function createAdmin(ctx) {
   const closeReport = async (id, b) => { const r = await reports.close(id, b); await audit('ປິດລາຍງານບັນຫາ', r.Topic, r.Reason); };
   async function decideCertificate(id, b) { const name = await ctx.impact.decide(id, b); await audit({ Issued: 'ອອກໃບຢັ້ງຢືນ', Rejected: 'ບໍ່ອອກໃບຢັ້ງຢືນ', Revoked: 'ຍົກເລີກໃບຢັ້ງຢືນ' }[b.status], name, b.note || ''); }
   async function setHours(id, b) { const s = await ctx.impact.setHours(id, b); await audit('ແກ້ຊົ່ວໂມງອາສາ', 'ລາຍການ ' + s.ID, s.Hours + ' ຊົ່ວໂມງ'); }
+  async function moderate(id, b) { const n = await ctx.notices.moderate(id, b); await audit(b?.hidden ? 'ເຊື່ອງປະກາດ' : 'ສະແດງປະກາດ', n.Title, b?.note || ''); }
+  async function removeNotice(id) { const n = await ctx.notices.adminRemove(id); await audit('ລຶບປະກາດ', n.Title); }
   const reportMessages = async (id) => { const out = await reports.messages(id); await audit('ເບິ່ງຂໍ້ຄວາມໃນລາຍງານ', 'ລາຍງານ ' + id); return out; };
   async function restoreMember(id, memberId) { const r = await backup.restoreMember(id, memberId); await audit('ກູ້ຄືນສະມາຊິກ', r.name); return r; }
   async function restoreContent(id) { const r = await backup.restoreContent(id); await audit('ກູ້ຄືນເນື້ອຫາ', r.restored + ' ລາຍການ'); return r; }
   async function downloadBackup(id) { const r = await backup.download(id); await audit('ດາວໂຫຼດຂໍ້ມູນສຳຮອງ', r.at); return r; }
-  return { login, authenticate, alert, alerts, device, closeReport, decideCertificate, setHours, reportMessages, restoreMember, restoreContent, downloadBackup, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
+  return { login, authenticate, alert, alerts, device, closeReport, decideCertificate, setHours, moderate, removeNotice, reportMessages, restoreMember, restoreContent, downloadBackup, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
 }

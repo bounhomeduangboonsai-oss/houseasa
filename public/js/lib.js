@@ -131,9 +131,9 @@ export const choice = (name, legend, options, value, required = true) => html`<f
 export const checks = (name, legend, options, values = [], hint = '') => html`<fieldset class="field"${hint && html` aria-describedby="c-${name}-h"`}><legend>${legend}</legend>${hint && html`<p class="hint above" id="c-${name}-h">${hint}</p>`}<div class="roles">${options.map(([v, l, d]) => html`<label class="role"><input type="checkbox" name="${name}" value="${v}"${values.includes(v) && html` checked`}><span><strong>${l}</strong>${d}</span></label>`)}</div></fieldset>`;
 export const MODES = [['Online', 'ອອນລາຍ', 'ຊ່ວຍຜ່ານໂທລະສັບ, ວິດີໂອ ຫຼື ຂໍ້ຄວາມ'], ['Offline', 'ອັອບລາຍ', 'ພົບກັນ ຫຼື ໄປຊ່ວຍເຖິງບ່ອນ']];
 export const modeText = (list) => MODES.filter(([v]) => list?.includes(v)).map(([, l]) => l).join(' ແລະ ');
-export const CSO_DOC = 'ໃບອະນຸຍາດສະມາຄົມ';
-export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ', CSO_DOC];
-export const ACCOUNTS = [['Person', 'ລົງໃນນາມສ່ວນຕົວ'], ['CSO', 'ສະມາຄົມ (CSO)']];
+export const CSO_DOC = 'ໃບອະນຸຍາດອົງກອນ';
+export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ'];
+export const ACCOUNTS = [['Person', 'ລົງໃນນາມສ່ວນຕົວ'], ['CSO', 'ອົງກອນ ຫຼື ສະມາຄົມ (CSO)']];
 export const orgTag = (p) => p?.org && html`<span class="org">${icon('users')}ໃນນາມ ${p.org}</span>`;
 export const DOC_STATUS = { Pending: 'ກຳລັງກວດ', Verified: 'ຢືນຢັນແລ້ວ', Rejected: 'ບໍ່ຜ່ານ ກະລຸນາສົ່ງໃໝ່', '': 'ຍັງບໍ່ໄດ້ສົ່ງ' };
 export const verifiedTag = (p) => p?.verified && html`<span class="idok">${icon('shield')}ຢືນຢັນຕົວຕົນແລ້ວ</span>`;

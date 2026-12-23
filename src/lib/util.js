@@ -62,3 +62,5 @@ export function phone(v, label = 'ເບີໂທ', required = true) {
   if (d.length < 7 || d.length > 15 || !/^[+\d\s().-]+$/.test(s)) throw bad(`${label}ບໍ່ຖືກຕ້ອງ`);
   return s.slice(0, 30);
 }
+
+export const samePhone = (a, b) => { const x = intlPhone(a); return !!x && x === intlPhone(b); };

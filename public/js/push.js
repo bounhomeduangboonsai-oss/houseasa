@@ -49,3 +49,11 @@ export async function disablePush(api, { unsubscribe = true } = {}) {
   await api('POST', '/push/remove', { type: 'web', endpoint: sub.endpoint }, { quiet: true });
   if (unsubscribe) await sub.unsubscribe();
 }
+/** ອຸປະກອນນີ້ (ໃຊ້ຖາມເຊີບເວີວ່າລົງທະບຽນແລ້ວບໍ່) */
+export async function thisDevice() {
+  const n = native();
+  if (n) { const token = n.getToken(); return token ? { type: 'fcm', token } : null; }
+  if (!supported() || Notification.permission !== 'granted') return null;
+  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  return sub ? { type: 'web', endpoint: sub.endpoint } : null;
+}

@@ -189,7 +189,7 @@ dialog::backdrop{background:rgb(9 34 25 / .6)}dialog h2{margin-top:0;font-size:1
 @media (prefers-reduced-motion:no-preference){.toast{animation:in .2s ease-out}@keyframes in{from{transform:translateY(-.75rem);opacity:0}}}
 .contact .btn{padding-inline:.5rem;font-size:1rem;gap:.4rem}
 @media (max-width:55.99rem){.auth:has([data-form=register]) .auth-side{padding:.9rem 1.25rem 1.200rem}.auth:has([data-form=register]) :is(.tie,.welcome,.wordmark,.auth-side p:last-child){display:none}}
-.ok{color:var(--leaf);font-weight:700;font-size:.95rem}.ok .i{margin-right:.3rem}
+.idok{color:var(--leaf);font-weight:700;font-size:.95rem}.idok .i{margin-right:.3rem}
 .hint.above{margin:0 0 .4rem}
 input[type=file]{width:100%;font:inherit;font-size:1rem;padding:.6rem;border:1.500px dashed #7E988A;border-radius:.6rem;background:var(--paper)}
 input[type=file]::file-selector-button{font:600 1rem/1.5 Lao,sans-serif;padding:.45rem 1rem;margin-right:.8rem;border:1.500px solid var(--leaf);border-radius:.5rem;background:var(--paper);color:var(--forest);cursor:pointer}

@@ -1,6 +1,7 @@
 // ເກັບຮູບ ແລະ ສຽງໃນ Firestore (collection "Files") ເປັນຕອນໆ ບໍ່ຕ້ອງໃຊ້ Google Drive ຫຼື Cloud Storage
 import crypto from 'node:crypto';
 import { bad } from './errors.js';
+import { sealer } from './security.js';
 
 const CHUNK = 700 * 1024;                    // document ຂອງ Firestore ໃຫຍ່ໄດ້ບໍ່ເກີນ 1 MiB
 const CACHE_MAX = 32 * 1024 * 1024;
@@ -29,9 +30,7 @@ export function createFiles({ db, now, cfg }) {
   };
   const idOf = (url) => (/^\/files\/([a-f0-9]{24})$/.exec(String(url || '')) || [])[1];
   // ເອກະສານຢືນຢັນຕົວຕົນ: ເຂົ້າລະຫັດ AES-256-GCM, ຢູ່ collection ແຍກ ແລະ ບໍ່ມີ URL ສາທາລະນະ
-  const secret = crypto.createHmac('sha256', cfg.tokenSecret).update('houseasa-documents-v1').digest();
-  const seal = (b) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secret, iv); const e = Buffer.concat([c.update(b), c.final()]); return Buffer.concat([iv, c.getAuthTag(), e]); };
-  const unseal = (b) => { const d = crypto.createDecipheriv('aes-256-gcm', secret, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]); };
+  const { seal, open: unseal } = sealer(cfg.tokenSecret, 'houseasa-documents-v1');
   function check(buf, kind) {
       const mime = Buffer.isBuffer(buf) ? sniff(buf) : '';
       if (kind === 'image' && !mime.startsWith('image/')) throw bad('ຮອງຮັບສະເພາະຮູບ JPG, PNG, WebP ຫຼື GIF');

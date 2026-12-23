@@ -19,6 +19,21 @@ export function vapidFrom(secret) {
   }
 }
 
+/** ກວດຂໍ້ມູນອຸປະກອນທີ່ browser ຫຼື ແອັບສົ່ງມາ */
+function parseDevice(body) {
+  if (body?.type === 'fcm') {
+    const value = String(body.token || '');
+    if (!/^[\w:.-]{20,500}$/.test(value)) throw bad('token ບໍ່ຖືກຕ້ອງ');
+    return { col: 'FcmTokens', value, match: (x) => x === value };
+  }
+  const s = body?.subscription; let host = '';
+  try { const u = new URL(s.endpoint); if (u.protocol === 'https:') host = u.hostname; } catch { /* ກວດລຸ່ມນີ້ */ }
+  if (!PUSH_HOSTS.some((r) => r.test(host)) || !s?.keys?.p256dh || !s?.keys?.auth || String(s.endpoint).length > 1000) throw bad('ຂໍ້ມູນການແຈ້ງເຕືອນບໍ່ຖືກຕ້ອງ');
+  const value = { endpoint: s.endpoint, keys: { p256dh: String(s.keys.p256dh).slice(0, 200), auth: String(s.keys.auth).slice(0, 100) } };
+  return { col: 'WebPush', value, match: (x) => x.endpoint === value.endpoint };
+}
+const deviceKey = (b) => crypto.createHash('sha256').update(String(b?.type === 'fcm' ? b.token : b?.endpoint || b?.subscription?.endpoint)).digest('hex').slice(0, 32);
+
 export function createPush({ cfg, db, auth, log, fetchImpl = fetch, sendWeb = webpush.sendNotification }) {
   const vapid = vapidFrom(cfg.tokenSecret);
   const subject = cfg.contactEmail ? 'mailto:' + cfg.contactEmail : (cfg.publicUrl.startsWith('https://') ? cfg.publicUrl : 'mailto:admin@houseasa.org');
@@ -42,7 +57,7 @@ export function createPush({ cfg, db, auth, log, fetchImpl = fetch, sendWeb = we
   }
   async function toWeb(sub, msg) {
     try {
-      await sendWeb(sub, JSON.stringify({ title: msg.title, body: msg.body, path: msg.path, tag: msg.type }), {
+      await sendWeb(sub, JSON.stringify({ title: msg.title, body: msg.body, path: msg.path, tag: msg.type, admin: msg.admin }), {
         vapidDetails: { subject, ...vapid }, TTL: 6 * 3600, urgency: 'high', timeout: 15000
       });
       return 'ok';
@@ -71,27 +86,30 @@ export function createPush({ cfg, db, auth, log, fetchImpl = fetch, sendWeb = we
   return {
     vapidPublicKey: vapid.publicKey,
     toUser: (id, msg) => sendAll((u) => same(u.ID, id), msg),
-    toVolunteers: (msg, exceptId) => sendAll((u) => u.UserType === 'Volunteer' && !same(u.ID, exceptId), msg),
+    /** ids = ອາສາສະໝັກທີ່ຮັບວຽກໄດ້ */
+    toUsers: (ids, msg) => { const set = new Set([...ids].map(String)); return sendAll((u) => set.has(String(u.ID)), msg); },
     toEveryone: (msg) => sendAll(() => true, msg),
     async register(user, body) {
-      let col, value, match;
-      if (body?.type === 'fcm') {
-        value = String(body.token || '');
-        if (!/^[\w:.-]{20,500}$/.test(value)) throw bad('token ບໍ່ຖືກຕ້ອງ');
-        col = 'FcmTokens'; match = (x) => x === value;
-      } else {
-        const s = body?.subscription; let host = '';
-        try { const u = new URL(s.endpoint); if (u.protocol === 'https:') host = u.hostname; } catch { /* ກວດລຸ່ມນີ້ */ }
-        if (!PUSH_HOSTS.some((r) => r.test(host)) || !s?.keys?.p256dh || !s?.keys?.auth || String(s.endpoint).length > 1000) throw bad('ຂໍ້ມູນການແຈ້ງເຕືອນບໍ່ຖືກຕ້ອງ');
-        value = { endpoint: s.endpoint, keys: { p256dh: String(s.keys.p256dh).slice(0, 200), auth: String(s.keys.auth).slice(0, 100) } };
-        col = 'WebPush'; match = (x) => x.endpoint === value.endpoint;
-      }
+      const { col, value, match } = parseDevice(body);
       // ອຸປະກອນດຽວເປັນຂອງບັນຊີດຽວ: ຖ້າປ່ຽນບັນຊີໃນເຄື່ອງເກົ່າ ຕ້ອງບໍ່ໃຫ້ບັນຊີກ່ອນໄດ້ຮັບແຈ້ງເຕືອນ
       for (const u of await db.all('Users')) if (!same(u.ID, user.ID) && parseList(u[col]).some(match)) await drop(u.ID, col, match);
       await db.update('Users', user.ID, (u) => {
         const cur = parseList(u[col]);
         return cur.some(match) ? null : { [col]: JSON.stringify([...cur, value].slice(-MAX_DEVICES)) };
       });
+    },
+    // ---------- ອຸປະກອນຂອງຜູ້ດູແລ. fp ປ່ຽນເມື່ອປ່ຽນລະຫັດຜູ້ດູແລ: ອຸປະກອນເກົ່າຈະບໍ່ໄດ້ຮັບອີກ ----------
+    async addAdmin(body, fp) {
+      const { value } = parseDevice(body), id = deviceKey(body), rec = { ID: id, Device: JSON.stringify(value), Fp: fp };
+      if (await db.find('AdminDevices', id)) await db.update('AdminDevices', id, rec); else await db.insert('AdminDevices', rec, { id });
+    },
+    removeAdmin: (body) => db.remove('AdminDevices', deviceKey(body)),
+    hasAdmin: async (body, fp) => (await db.find('AdminDevices', deviceKey(body)))?.Fp === fp,
+    async toAdmin(msg, fp) {
+      await Promise.all((await db.all('AdminDevices')).filter((d) => d.Fp === fp).map(async (d) => {
+        const v = JSON.parse(d.Device);
+        try { if (await (typeof v === 'string' ? toAndroid(v, msg) : toWeb(v, { ...msg, admin: true })) === 'gone') await db.remove('AdminDevices', d.ID); } catch (e) { log.warn('push', e.message); }
+      }));
     },
     unregister: (user, body) => (body?.type === 'fcm'
       ? drop(user.ID, 'FcmTokens', (x) => x === body.token)

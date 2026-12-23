@@ -27,6 +27,9 @@ export function createRequests(ctx) {
   const when = (r) => `${r.Date} ${r.Time}`;
   const mine = (r, me) => same(r.RequesterID, me.ID) || (r.VolunteerID && same(r.VolunteerID, me.ID));
   const volunteerOnly = (me) => { if (me.UserType !== 'Volunteer') throw forbidden('ສະເພາະອາສາສະໝັກເທົ່ານັ້ນ'); };
+  /** ຂໍ້ມູນຜູ້ຂໍ (ທີ່ຢູ່, ເບີໂທ) ໃຫ້ສະເພາະອາສາສະໝັກທີ່ຢືນຢັນຕົວຕົນແລ້ວ */
+  const helperOnly = async (me) => { volunteerOnly(me); if (!(await users.mayHelp(me))) throw forbidden('ທ່ານຈະເບິ່ງ ແລະ ຮັບຄຳຂໍໄດ້ ຫຼັງຈາກຜູ້ດູແລກວດເອກະສານຂອງທ່ານແລ້ວ', 'unverified'); };
+  const callHelpers = async (msg, exceptId) => { const ids = (await users.helpers()).filter((x) => !same(x, exceptId)); for (const x of ids) events.toUser(x, { ...msg, type: 'notice', sound: true }); background(push.toUsers(ids, msg)); };
   const changed = (r) => {
     events.toVolunteers({ type: 'requests' });
     for (const id of new Set([r.RequesterID, r.VolunteerID])) if (id) events.toUser(id, { type: 'mine', id: r.ID });
@@ -37,7 +40,7 @@ export function createRequests(ctx) {
   };
 
   async function pending(me) {
-    volunteerOnly(me);
+    await helperOnly(me);
     const rows = (await db.all('Requests')).filter((r) => st(r) === 'pending')
       .sort((a, b) => String(b.UpdatedAt || b.CreatedAt).localeCompare(String(a.UpdatedAt || a.CreatedAt)));
     return present(rows);
@@ -66,6 +69,7 @@ export function createRequests(ctx) {
     const r = await db.find('Requests', id);
     if (!r) throw notFound('ບໍ່ພົບຄຳຂໍນີ້ (ອາດຖືກລຶບແລ້ວ)');
     if (!mine(r, me) && !(me.UserType === 'Volunteer' && st(r) === 'pending')) throw forbidden(st(r) === 'accepted' ? 'ຄຳຂໍນີ້ມີອາສາສະໝັກຄົນອື່ນຮັບແລ້ວ' : undefined);
+    if (!mine(r, me)) await helperOnly(me);
     const [o] = await present([r]);
     const rated = (await db.all('Ratings')).some((x) => same(x.RequestID, r.ID) && same(x.RaterID, me.ID));
     return { ...o, role: same(r.RequesterID, me.ID) ? 'requester' : same(r.VolunteerID, me.ID) ? 'volunteer' : 'viewer', canRate: st(r) === 'completed' && !!r.VolunteerID && mine(r, me) && !rated };
@@ -91,8 +95,7 @@ export function createRequests(ctx) {
     const r = await db.insert('Requests', rec, { floor });
     changed(r);
     const msg = { type: 'request', title: 'ມີຄຳຂໍໃໝ່', body: `${r.RequesterName} ຕ້ອງການ: ${r.Topic}`, path: path(r.ID) };
-    events.toVolunteers({ ...msg, type: 'notice', sound: true });
-    background(push.toVolunteers(msg));
+    await callHelpers(msg);
     return get(me, r.ID);
   }
   function link(v, label) {
@@ -106,7 +109,7 @@ export function createRequests(ctx) {
     return r;
   }
   async function accept(me, id) {
-    volunteerOnly(me);
+    await helperOnly(me);
     const r = await change(id, (x) => {
       if (st(x) !== 'pending') throw conflict('ຄຳຂໍນີ້ມີອາສາສະໝັກຄົນອື່ນຮັບແລ້ວ', 'taken');
       if (same(x.RequesterID, me.ID)) throw forbidden('ທ່ານຮັບຄຳຂໍຂອງຕົນເອງບໍ່ໄດ້');
@@ -123,7 +126,7 @@ export function createRequests(ctx) {
     });
     changed(r); events.toUser(me.ID, { type: 'mine', id: r.ID });
     tell(r.RequesterID, 'ກຳລັງຫາອາສາສະໝັກຄົນໃໝ່', `ອາສາສະໝັກຄົນເກົ່າຄືນຄຳຂໍ “${r.Topic}”`, r);
-    background(push.toVolunteers({ type: 'request', title: 'ຄຳຂໍຕ້ອງການອາສາສະໝັກຄົນໃໝ່', body: r.Topic, path: path(r.ID) }, me.ID));
+    await callHelpers({ type: 'request', title: 'ຄຳຂໍຕ້ອງການອາສາສະໝັກຄົນໃໝ່', body: r.Topic, path: path(r.ID) }, me.ID);
   }
   async function cancel(id, me /* null = ຜູ້ດູແລ */) {
     const r = await change(id, (x) => {
@@ -156,7 +159,7 @@ export function createRequests(ctx) {
     let other;
     if (same(r.RequesterID, me.ID)) other = r.VolunteerID;
     else if (same(r.VolunteerID, me.ID)) other = r.RequesterID;
-    else if (cfg.contactBeforeAccept && st(r) === 'pending' && me.UserType === 'Volunteer') other = r.RequesterID;
+    else if (cfg.contactBeforeAccept && st(r) === 'pending' && await users.mayHelp(me)) other = r.RequesterID;
     else throw forbidden('ທ່ານບໍ່ມີສິດເບິ່ງຂໍ້ມູນຕິດຕໍ່ນີ້');
     const u = other && await db.find('Users', other);
     if (!u || u.Status === 'Deleted') throw notFound('ຍັງບໍ່ມີຂໍ້ມູນຕິດຕໍ່');

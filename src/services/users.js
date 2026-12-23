@@ -1,6 +1,6 @@
 import { bad, unauthorized, forbidden, tooMany, conflict } from '../lib/errors.js';
 import { hashPassword, verifyPassword } from '../lib/security.js';
-import { same, text, oneOf, age, phone, intlPhone, imageUrl } from '../lib/util.js';
+import { same, text, oneOf, age, phone, intlPhone, imageUrl, samePhone } from '../lib/util.js';
 
 export const GENDERS = ['ຊາຍ', 'ຍິງ', 'ອື່ນໆ'];
 export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ'];
@@ -24,7 +24,6 @@ export function createUsers(ctx) {
     if (typeof b64 !== 'string') throw bad(`${label}ບໍ່ຖືກຕ້ອງ`);
     const buf = Buffer.from(b64, 'base64'); files.check(buf, 'image'); return buf;
   }
-  const samePhone = (a, b) => { const x = intlPhone(a); return !!x && x === intlPhone(b); };
 
   /** ຄະແນນສະເລ່ຍຂອງທຸກຄົນ ແຍກຕາມບົດບາດ */
   async function ratingMap() {
@@ -38,11 +37,15 @@ export function createUsers(ctx) {
       return c ? { average: Math.round(c.sum / c.count * 10) / 10, count: c.count } : { average: 0, count: 0 };
     };
   }
+  /** ຮັບວຽກໄດ້ບໍ: ອາສາສະໝັກຕ້ອງຜ່ານການກວດເອກະສານກ່ອນ (ຜູ້ດູແລປິດກົດນີ້ໄດ້) */
+  const strict = async () => (await ctx.content.settings()).VerifyVolunteers === 'yes';
+  const mayHelp = async (u) => u.UserType === 'Volunteer' && (verified(u) || !(await strict()));
+  async function helpers() { const all = !(await strict()); return (await db.all('Users')).filter((u) => u.UserType === 'Volunteer' && u.Status !== 'Suspended' && u.Status !== 'Deleted' && (all || verified(u))).map((u) => u.ID); }
   async function profile(u) {
     return {
       id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
       userType: u.UserType, photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
-      rating: (await ratingMap())(u), helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', documentNote: u.DocNote || '', helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
+      rating: (await ratingMap())(u), canHelp: await mayHelp(u), helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', documentNote: u.DocNote || '', helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
     };
   }
 
@@ -91,6 +94,7 @@ export function createUsers(ctx) {
         await db.remove('Users', u.ID); throw e;
       }
     }
+    ctx.admin.alert({ title: doc ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${u.FullName} (${u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members' });
     return { token: issue(u), user: await profile(u) };
   }
 
@@ -145,6 +149,7 @@ export function createUsers(ctx) {
     const id = await files.saveDocument(buf, 'u' + me.ID);
     const u = await db.update('Users', me.ID, { DocType: type, DocID: id, DocStatus: 'Pending', DocNote: '' });
     await files.dropDocument(me.DocID).catch(() => {});
+    ctx.admin.alert({ title: 'ມີເອກະສານລໍຖ້າກວດ', body: u.FullName, path: 'admin#/members' });
     return profile(u);
   }
 
@@ -161,7 +166,7 @@ export function createUsers(ctx) {
   }
 
   /** ລຶບບັນຊີ: ລ້າງຂໍ້ມູນສ່ວນຕົວ ແຕ່ເກັບແຖວ (ID) ໄວ້ ເພື່ອບໍ່ໃຫ້ຄົນໃໝ່ໄດ້ ID ແລະ ຄະແນນຂອງຄົນເກົ່າ */
-  async function erase(id) {
+  async function erase(id, deletedBy = 'admin') {
     const u = await db.find('Users', id);
     if (!u) return;
     const reqs = await db.all('Requests');
@@ -173,15 +178,15 @@ export function createUsers(ctx) {
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (x) => same(x.UserID, id));
     await files.drop(u.PhotoURL).catch(() => {});
     await files.dropDocument(u.DocID).catch(() => {});
-    await db.update('Users', id, { Username: '', Password: '', FullName: 'ບັນຊີທີ່ລຶບແລ້ວ', Age: '', Gender: '', Phone: '', WhatsApp: '', PhotoURL: '', HelpModes: '', DocType: '', DocID: '', DocStatus: '', DocNote: '', FcmTokens: '[]', WebPush: '[]', UserType: 'Deleted', Status: 'Deleted' });
+    await db.update('Users', id, { Username: '', Password: '', FullName: 'ບັນຊີທີ່ລຶບແລ້ວ', Age: '', Gender: '', Phone: '', WhatsApp: '', PhotoURL: '', HelpModes: '', DocType: '', DocID: '', DocStatus: '', DocNote: '', FcmTokens: '[]', WebPush: '[]', UserType: 'Deleted', Status: 'Deleted', DeletedBy: deletedBy });
     events.kick(id); events.toVolunteers({ type: 'requests' }); events.toAll({ type: 'posts' });
   }
-  async function deleteMe(me, body) { await checkPassword(me, body?.password); await erase(me.ID); }
+  async function deleteMe(me, body) { await checkPassword(me, body?.password); await erase(me.ID, 'self'); }
 
   async function stats() {
     const us = (await db.all('Users')).filter((u) => u.Status !== 'Deleted');
     const n = (t) => us.filter((u) => u.UserType === t).length;
     return { helpers: n('Helper'), volunteers: n('Volunteer'), total: us.length, helped: us.reduce((s, u) => s + (Number(u.HelpedCount) || 0), 0) };
   }
-  return { register, login, authenticate, profile, ratingMap, updateMe, submitDocument, changePassword, deleteMe, erase, stats };
+  return { register, login, authenticate, profile, ratingMap, updateMe, submitDocument, changePassword, deleteMe, erase, stats, mayHelp, helpers };
 }

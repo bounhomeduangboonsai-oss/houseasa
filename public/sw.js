@@ -25,7 +25,7 @@ self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data.json(); } catch { /* ບໍ່ມີຂໍ້ມູນ */ }
   e.waitUntil((async () => {
     const open = await self.clients.matchAll({ type: 'window' });
-    if (open.some((c) => c.visibilityState === 'visible' && c.focused)) return;  // ໜ້າຈໍເປີດຢູ່: ແອັບແຈ້ງເອງແລ້ວ
+    if (!d.admin && open.some((c) => c.visibilityState === 'visible' && c.focused)) return;  // ໜ້າຈໍເປີດຢູ່: ແອັບແຈ້ງເອງແລ້ວ
     await self.registration.showNotification(d.title || 'ເຮົາອາສາ', { body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/badge.png', lang: 'lo', data: { path: d.path || '#/' } });
   })());
 });
@@ -33,7 +33,8 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = new URL('/' + (e.notification.data?.path || ''), location.origin).href;
   e.waitUntil((async () => {
-    const [w] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const adm = String(e.notification.data?.path || '').startsWith('admin'), all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const w = all.find((c) => new URL(c.url).pathname.startsWith('/admin') === adm);
     if (w) { await w.focus(); w.postMessage({ go: e.notification.data?.path || '#/' }); } else await self.clients.openWindow(url);
   })());
 });

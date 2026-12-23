@@ -64,3 +64,12 @@ export class Limiter {
   }
   reset(key) { this.m.delete(key); }
 }
+
+/** ເຂົ້າລະຫັດ AES-256-GCM ດ້ວຍກຸນແຈທີ່ສ້າງຈາກຄວາມລັບຂອງເຊີບເວີ (label ແຍກກຸນແຈແຕ່ລະວຽກ) */
+export function sealer(secretText, label) {
+  const secret = crypto.createHmac('sha256', secretText).update(label).digest();
+  return {
+    seal(b) { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secret, iv), e = Buffer.concat([c.update(b), c.final()]); return Buffer.concat([iv, c.getAuthTag(), e]); },
+    open(b) { const d = crypto.createDecipheriv('aes-256-gcm', secret, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]); }
+  };
+}

@@ -9,7 +9,7 @@ import { MAX_AUDIO } from './lib/files.js';
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 export function createApp(ctx) {
-  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log } = ctx;
+  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports } = ctx;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', cfg.trustProxy);
@@ -66,6 +66,20 @@ export function createApp(ctx) {
   adm.use((req, res, next) => { admin.authenticate(bearer(req)); next(); });
   const id = (req) => { const n = Number(req.params.id); if (!Number.isInteger(n) || n < 1) throw notFound(); return n; };
   const act = (action, fn, target = (req) => req.body?.title || req.params.id || '') => h(async (req) => { const out = await fn(req); await admin.audit(action, target(req)); return out; });
+  // ສຳຮອງກ່ອນລຶບສິ່ງສຳຄັນທຸກເທື່ອ: ຖ້າສຳຮອງບໍ່ໄດ້ ຈະບໍ່ລຶບ
+  adm.delete(/^\/(members|posts|about|contacts|contact-items)\/\d+$/, async (req, res, next) => { await backup.create('delete', req.path.slice(1)); next(); });
+  adm.get('/alerts', h(() => admin.alerts()));
+  adm.post('/push', h((req) => admin.device.add(req.body)));
+  adm.post('/push/remove', h((req) => admin.device.remove(req.body).then(() => null)));
+  adm.post('/push/state', h((req) => admin.device.state(req.body)));
+  adm.get('/reports', h(() => reports.list()));
+  adm.post('/reports/:id/close', h((req) => admin.closeReport(id(req), req.body)));
+  adm.get('/backups', h(() => backup.list()));
+  adm.post('/backups', act('ສຳຮອງຂໍ້ມູນ', () => backup.create('manual', '', true).then(() => null), () => ''));
+  adm.get('/backups/:id', h((req) => backup.preview(id(req))));
+  adm.get('/backups/:id/download', h((req) => admin.downloadBackup(id(req))));
+  adm.post('/backups/:id/members/:member', h((req) => admin.restoreMember(id(req), Number(req.params.member))));
+  adm.post('/backups/:id/content', h((req) => admin.restoreContent(id(req))));
   adm.get('/overview', h(() => admin.overview()));
   adm.get('/members', h(() => admin.members()));
   adm.patch('/members/:id', h((req) => admin.editMember(id(req), req.body)));
@@ -126,6 +140,7 @@ export function createApp(ctx) {
   u.post('/requests/:id/release', h((req) => requests.release(req.me, id(req))));
   u.post('/requests/:id/cancel', h(async (req) => { await requests.cancel(id(req), req.me); }));
   u.post('/requests/:id/complete', h((req) => requests.complete(req.me, id(req))));
+  u.post('/requests/:id/report', h((req) => reports.create(req.me, id(req), req.body)));
   u.post('/requests/:id/rating', h((req) => requests.rate(req.me, id(req), req.body)));
   u.get('/posts', h((req) => content.posts(req.me.ID)));
   u.put('/posts/:id/like', h((req) => { if (typeof req.body?.liked !== 'boolean') throw bad('ຂໍ້ມູນບໍ່ຖືກຕ້ອງ'); return content.like(req.me, id(req), req.body.liked); }));

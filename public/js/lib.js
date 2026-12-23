@@ -133,7 +133,7 @@ export const MODES = [['Online', 'ອອນລາຍ', 'ຊ່ວຍຜ່ານ
 export const modeText = (list) => MODES.filter(([v]) => list?.includes(v)).map(([, l]) => l).join(' ແລະ ');
 export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ'];
 export const DOC_STATUS = { Pending: 'ກຳລັງກວດ', Verified: 'ຢືນຢັນແລ້ວ', Rejected: 'ບໍ່ຜ່ານ ກະລຸນາສົ່ງໃໝ່', '': 'ຍັງບໍ່ໄດ້ສົ່ງ' };
-export const verifiedTag = (p) => p?.verified && html`<span class="ok">${icon('shield')}ຢືນຢັນຕົວຕົນແລ້ວ</span>`;
+export const verifiedTag = (p) => p?.verified && html`<span class="idok">${icon('shield')}ຢືນຢັນຕົວຕົນແລ້ວ</span>`;
 export const toBase64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('ອ່ານຮູບບໍ່ສຳເລັດ')); r.readAsDataURL(blob); });
 export const GENDERS = [['ຊາຍ', 'ຊາຍ'], ['ຍິງ', 'ຍິງ'], ['ອື່ນໆ', 'ອື່ນໆ']];
 export const empty = (ic, title, text, action = '') => html`<div class="empty">${icon(ic)}<h2>${title}</h2><p>${text}</p>${action}</div>`;

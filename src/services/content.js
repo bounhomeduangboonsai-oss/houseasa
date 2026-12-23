@@ -12,7 +12,7 @@ export const DEFAULTS = {
   // ຂໍ້ມູນໂຄງການ (ສະແດງໃນໜ້າລົງທະບຽນ, ເຂົ້າລະບົບ ແລະ ກ່ຽວກັບໂຄງການ)
   ProjectAddress: '', ProjectMapLink: '', ContactPhone: '', ContactWhatsApp: '', ContactEmail: '',
   FacebookLink: '', TikTokLink: '', YouTubeLink: '', WebsiteLink: '',
-  RequirePhoto: 'yes', RequireDocument: 'yes'
+  RequirePhoto: 'yes', RequireDocument: 'yes', VerifyVolunteers: 'yes'
 };
 const order = (a, b) => (Number(a.SortOrder) || 0) - (Number(b.SortOrder) || 0) || a.ID - b.ID;
 
@@ -37,7 +37,7 @@ export function createContent(ctx) {
       if (/URL$/.test(k)) { if (v !== '' && !(await files.owned(v, 'admin'))) throw bad('ໄຟລ໌ບໍ່ຖືກຕ້ອງ'); }
       else if (typeof v !== 'string' || v.length > 5000) throw bad('ຂໍ້ຄວາມຍາວເກີນໄປ');
       else if (/Link$/.test(k) && v.trim() && !httpUrl(v)) throw bad('ລິ້ງຕ້ອງຂຶ້ນຕົ້ນດ້ວຍ https://');
-      else if (/^Require/.test(k) && !['yes', 'no'].includes(v)) throw bad('ຄ່າບໍ່ຖືກຕ້ອງ');
+      else if (/^(Require|Verify)/.test(k) && !['yes', 'no'].includes(v)) throw bad('ຄ່າບໍ່ຖືກຕ້ອງ');
       else if (k === 'ContactEmail' && v.trim() && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v.trim())) throw bad('ອີເມວບໍ່ຖືກຕ້ອງ');
     }
     for (const [k, v] of Object.entries(b || {})) await putSetting(k, typeof v === 'string' ? v.trim() : v);

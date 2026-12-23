@@ -29,6 +29,12 @@ const postBar = (p) => html`<div class="bar"><button type="button" class="quiet 
   <a class="quiet" href="#/post/${p.id}">${icon('chat')}ຄຳຄິດເຫັນ ${p.comments}</a>
   <button type="button" class="quiet" id="share-${p.id}" data-do="share" data-id="${p.id}">${icon('share')}ແຊ ${p.shares}</button></div>`;
 const back = (to, label) => html`<a class="back" href="${to}">${icon('back')}${label}</a>`;
+const REASONS = ['ຮູ້ສຶກບໍ່ປອດໄພ', 'ເວົ້າ ຫຼື ເຮັດບໍ່ສຸພາບ', 'ຂໍເງິນ ຫຼື ຫຼອກລວງ', 'ບໍ່ມາຕາມນັດ', 'ອື່ນໆ'];
+/** ອາສາສະໝັກທີ່ຍັງບໍ່ຜ່ານການກວດເອກະສານ */
+const waitVerify = () => {
+  const st = S.me.documentStatus;
+  return html`<div class="nudge">${icon('shield')}<p><strong>${st === 'Pending' ? 'ຜູ້ດູແລກຳລັງກວດເອກະສານຂອງທ່ານ' : st === 'Rejected' ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ' : 'ກະລຸນາສົ່ງເອກະສານອ້າງອີງກ່ອນ'}</strong><br>ເພື່ອຄວາມປອດໄພຂອງຜູ້ຂໍ ທ່ານຈະເບິ່ງ ແລະ ຮັບຄຳຂໍໄດ້ຫຼັງຈາກຜ່ານການກວດ.${st === 'Pending' && ' ພວກເຮົາຈະແຈ້ງທ່ານ.'}</p>${st !== 'Pending' && html`<a class="btn small" href="#/document">ສົ່ງເອກະສານ</a>`}</div>`;
+};
 const docFields = (required, cur = '') => html`${choice('documentType', 'ປະເພດເອກະສານອ້າງອີງ', DOC_TYPES.map((t) => [t, t]), cur, required)}
   ${field('document', 'ຮູບເອກະສານອ້າງອີງ', { type: 'file', accept: 'image/*', required, hint: 'ຖ່າຍໃຫ້ເຫັນທັງໃບ ແລະ ອ່ານຊື່ໄດ້. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນຮູບນີ້ ເພື່ອຢືນຢັນຕົວຕົນ, ສະມາຊິກຄົນອື່ນບໍ່ເຫັນ.' })}`;
 /** ທີ່ຕັ້ງ, ຊ່ອງທາງຕິດຕໍ່ ແລະ ຊ່ອງທາງຕິດຕາມ ຂອງໂຄງການ (ຜູ້ດູແລຕັ້ງຄ່າ) */
@@ -74,29 +80,32 @@ const guest = {
 const views = {
   async home() {
     const vol = volunteer();
-    const [active, due, posts, pending] = await Promise.all([api('GET', '/requests/active'), api('GET', '/requests/to-rate'), api('GET', '/posts'), vol ? api('GET', '/requests/pending') : []]);
+    if (vol && !S.me.canHelp) S.me = await api('GET', '/me');
+    const [active, due, posts, pending] = await Promise.all([api('GET', '/requests/active'), api('GET', '/requests/to-rate'), api('GET', '/posts'), vol && S.me.canHelp ? api('GET', '/requests/pending') : []]);
     const push = await pushState().catch(() => 'unsupported');
     const act = html`<section aria-labelledby="h-act"><h2 id="h-act">${vol ? 'ວຽກທີ່ທ່ານຮັບໄວ້' : 'ຄຳຂໍຂອງທ່ານ'}</h2><ul class="list">${active.slice(0, 5).map((r) => card(r, vol ? 'volunteer' : 'requester'))}</ul></section>`;
     return { title: 'ໜ້າຫຼັກ', live: ['requests', 'mine', 'posts'], body: html`
       <header class="hero"><h1 tabindex="-1">ສະບາຍດີ, ${S.me.fullName}</h1><p>${S.config.settings.TaglineText}</p></header>
       ${!vol && html`<a class="ask" href="#/new">${icon('hand')}<span><strong>ຂໍຄວາມຊ່ວຍເຫຼືອ</strong>ບອກວ່າຕ້ອງການຫຍັງ, ໄປໃສ, ເວລາໃດ</span>${icon('next')}</a>`}
-      ${['', 'Rejected'].includes(S.me.documentStatus) && S.config.settings.RequireDocument === 'yes' && html`<div class="nudge">${icon('shield')}<p>${S.me.documentStatus ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ. ກະລຸນາສົ່ງໃໝ່.' : 'ສົ່ງເອກະສານອ້າງອີງ ເພື່ອຢືນຢັນຕົວຕົນຂອງທ່ານ'}</p><a class="btn small" href="#/document">ສົ່ງເອກະສານ</a></div>`}
+      ${vol && !S.me.canHelp ? waitVerify() : ['', 'Rejected'].includes(S.me.documentStatus) && S.config.settings.RequireDocument === 'yes' && html`<div class="nudge">${icon('shield')}<p>${S.me.documentStatus ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ. ກະລຸນາສົ່ງໃໝ່.' : 'ສົ່ງເອກະສານອ້າງອີງ ເພື່ອຢືນຢັນຕົວຕົນຂອງທ່ານ'}</p><a class="btn small" href="#/document">ສົ່ງເອກະສານ</a></div>`}
       ${due.length > 0 && html`<section aria-labelledby="h-due"><h2 id="h-due">ລໍຖ້າທ່ານໃຫ້ຄະແນນ</h2><ul class="list">${due.slice(0, 3).map(rateCard)}</ul></section>`}
       ${push === 'off' && !isNative() && html`<div class="nudge">${icon('bell')}<p>${vol ? 'ຮັບແຈ້ງເຕືອນທັນທີເມື່ອມີຄົນຕ້ອງການຄວາມຊ່ວຍເຫຼືອ' : 'ຮັບແຈ້ງເຕືອນເມື່ອມີອາສາສະໝັກຮັບຄຳຂໍຂອງທ່ານ'}</p><button type="button" class="btn small" data-do="push-on">ເປີດແຈ້ງເຕືອນ</button></div>`}
       ${active.length > 0 && act}
-      ${vol && html`<section aria-labelledby="h-pen"><h2 id="h-pen">ຄົນທີ່ລໍຖ້າຄວາມຊ່ວຍເຫຼືອ${pending.length > 0 && html` <span class="count">${pending.length}</span>`}</h2>
+      ${vol && S.me.canHelp && html`<section aria-labelledby="h-pen"><h2 id="h-pen">ຄົນທີ່ລໍຖ້າຄວາມຊ່ວຍເຫຼືອ${pending.length > 0 && html` <span class="count">${pending.length}</span>`}</h2>
         ${pending.length ? html`<ul class="list">${pending.slice(0, 5).map((r) => card(r, 'none'))}</ul>${pending.length > 5 && html`<a class="btn plain" href="#/requests">ເບິ່ງທັງໝົດ ${pending.length} ຄຳຂໍ</a>`}` : html`<p class="quietbox">ຕອນນີ້ບໍ່ມີຄຳຂໍລໍຖ້າ. ເມື່ອມີຄຳຂໍໃໝ່ ມັນຈະຂຶ້ນຢູ່ນີ້ທັນທີ.</p>`}</section>`}
       ${posts[0] && html`<section aria-labelledby="h-news"><h2 id="h-news">ຂ່າວຫຼ້າສຸດ</h2><ul class="list">${postCard(posts[0])}</ul></section>`}` , data: { posts } };
   },
   async requests(tab) {
     const vol = volunteer(), tabs = vol ? [['', 'ລໍຖ້າ'], ['active', 'ທີ່ຂ້ອຍຮັບ'], ['history', 'ປະຫວັດ']] : [['', 'ກຳລັງດຳເນີນ'], ['history', 'ປະຫວັດ']];
     if (!tabs.some(([t]) => t === (tab || ''))) tab = '';
-    const kind = tab === 'history' ? 'history' : vol && !tab ? 'pending' : 'active', list = await api('GET', '/requests/' + kind);
+    const kind = tab === 'history' ? 'history' : vol && !tab ? 'pending' : 'active';
+    if (kind === 'pending' && !S.me.canHelp) S.me = await api('GET', '/me');
+    const locked = kind === 'pending' && !S.me.canHelp, list = locked ? [] : await api('GET', '/requests/' + kind);
     const none = { pending: ['check', 'ບໍ່ມີຄຳຂໍລໍຖ້າ', 'ເມື່ອມີຄົນຕ້ອງການຄວາມຊ່ວຍເຫຼືອ ຄຳຂໍຈະຂຶ້ນຢູ່ນີ້ທັນທີ.'], active: vol ? ['hand', 'ທ່ານຍັງບໍ່ໄດ້ຮັບວຽກ', 'ເລືອກຄຳຂໍໃນແຖບ “ລໍຖ້າ” ເພື່ອເລີ່ມຊ່ວຍເຫຼືອ.'] : ['hand', 'ຍັງບໍ່ມີຄຳຂໍ', 'ສົ່ງຄຳຂໍ ແລ້ວອາສາສະໝັກຈະຕິດຕໍ່ຫາທ່ານ.'], history: ['log', 'ຍັງບໍ່ມີປະຫວັດ', 'ຄຳຂໍທີ່ສຳເລັດ ຫຼື ຍົກເລີກແລ້ວ ຈະຢູ່ນີ້.'] }[kind];
     const given = (h) => (h.given || h.received) && html`<dl class="given">${h.received && html`<div><dt>ທ່ານໄດ້ຮັບ</dt><dd>${stars({ count: 1, average: h.received.stars })}${h.received.comment && html` “${h.received.comment}”`}</dd></div>`}${h.given && html`<div><dt>ທ່ານໃຫ້</dt><dd>${stars({ count: 1, average: h.given.stars })}</dd></div>`}</dl>`;
     return { title: vol ? 'ວຽກຊ່ວຍເຫຼືອ' : 'ຄຳຂໍຂອງຂ້ອຍ', live: ['requests', 'mine'], body: html`<div class="head"><h1 tabindex="-1">${vol ? 'ວຽກຊ່ວຍເຫຼືອ' : 'ຄຳຂໍຂອງຂ້ອຍ'}</h1>${!vol && html`<a class="btn primary small" href="#/new">${icon('plus')}ສົ່ງຄຳຂໍ</a>`}</div>
       <nav class="tabs" aria-label="ປະເພດລາຍການ">${tabs.map(([t, l]) => html`<a href="#/requests${t && '/' + t}" id="tab-${t || 'first'}"${t === (tab || '') && html` aria-current="page"`}>${l}</a>`)}</nav>
-      ${list.length ? html`<ul class="list">${list.map((r) => (kind === 'history' ? html`${card(r, r.role)}${given(r)}` : card(r, kind === 'pending' ? 'none' : vol ? 'volunteer' : 'requester')))}</ul>` : empty(...none, kind === 'active' && !vol && html`<a class="btn primary" href="#/new">ສົ່ງຄຳຂໍ</a>`)}` };
+      ${locked ? waitVerify() : list.length ? html`<ul class="list">${list.map((r) => (kind === 'history' ? html`${card(r, r.role)}${given(r)}` : card(r, kind === 'pending' ? 'none' : vol ? 'volunteer' : 'requester')))}</ul>` : empty(...none, kind === 'active' && !vol && html`<a class="btn primary" href="#/new">ສົ່ງຄຳຂໍ</a>`)}` };
   },
   async request(id) {
     const r = await api('GET', '/requests/' + id), other = r.role === 'requester' ? r.volunteer : r.requester;
@@ -114,7 +123,8 @@ const views = {
         ${r.role === 'volunteer' && r.status === 'accepted' && html`<button type="button" class="btn primary big" data-do="complete" data-id="${r.id}">${icon('check')}ສຳເລັດວຽກ</button><button type="button" class="btn plain" data-do="release" data-id="${r.id}">${icon('undo')}ຄືນຄຳຂໍໃຫ້ຄົນອື່ນຮັບ</button>`}
         ${r.role === 'requester' && live && html`<button type="button" class="btn plain red" data-do="cancel" data-id="${r.id}">${icon('ban')}ຍົກເລີກຄຳຂໍ</button>`}
         ${r.canRate && html`<a class="btn primary big" href="#/rate/${r.id}">${icon('star')}ໃຫ້ຄະແນນ ${other.name}</a>`}
-      </div>`,
+      </div>
+      ${other && html`<p><a class="btn small plain" href="#/report/${r.id}">${icon('shield')}ລາຍງານບັນຫາກັບ${r.role === 'requester' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍ'}</a></p>`}`,
     after: async () => {
       const box = $('#contact'); if (!box) return;
       const c = await api('GET', `/requests/${id}/contact`).catch(() => null);
@@ -133,6 +143,13 @@ const views = {
       <details class="policy"><summary>ຜູ້ທີ່ຕ້ອງການຄວາມຊ່ວຍເຫຼືອ: ${m.fullName}, ${m.age} ປີ</summary><p>ແກ້ໄຂໄດ້ ຖ້າທ່ານຂໍແທນຄົນອື່ນ.</p>${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { value: m.fullName, maxlength: 100 })}${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, value: m.age })}${choice('gender', 'ເພດ', GENDERS, m.gender)}</details>
       <p class="hint">ອາສາສະໝັກຈະເຫັນຊື່, ອາຍຸ ແລະ ເບີໂທຂອງທ່ານ ເພື່ອຕິດຕໍ່ຫາ.</p>
       <p class="form-error" role="alert"></p><button class="btn orange big">ສົ່ງຄຳຂໍ</button></form>` };
+  },
+  async report(id) {
+    const r = await api('GET', '/requests/' + id), o = r.role === 'requester' ? r.volunteer : r.requester; if (!o) { go('#/request/' + id); return null; }
+    return { title: 'ລາຍງານບັນຫາ', body: html`${back('#/request/' + id, 'ກັບຄືນ')}<h1 tabindex="-1">ລາຍງານບັນຫາ</h1><p>ກ່ຽວກັບ <strong>${o.name}</strong> ໃນຄຳຂໍ “${r.topic}”. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນລາຍງານນີ້, ${o.name} ຈະບໍ່ເຫັນ.</p>
+      <div class="nudge">${icon('phone')}<p>ຖ້າທ່ານຢູ່ໃນອັນຕະລາຍຕອນນີ້ ໃຫ້ໂທທັນທີ</p><a class="btn small" href="tel:1191">ຕຳຫຼວດ 1191</a><a class="btn small" href="tel:1195">ລົດໂຮງໝໍ 1195</a></div>
+      <form class="stack" data-form="report" data-id="${id}">${choice('reason', 'ເກີດຫຍັງຂຶ້ນ', REASONS.map((x) => [x, x]))}
+      ${field('detail', 'ລາຍລະອຽດ', { type: 'textarea', maxlength: 1500, rows: 5, hint: 'ບອກວ່າເກີດຫຍັງຂຶ້ນ, ເວລາໃດ ແລະ ຢູ່ໃສ' })}<p class="form-error" role="alert"></p><button class="btn primary big">ສົ່ງລາຍງານ</button></form>` };
   },
   async rate(id) {
     const r = await api('GET', '/requests/' + id); if (!r.canRate) { go('#/request/' + id); return null; }
@@ -206,7 +223,7 @@ const commentList = (list) => (list.length ? html`<ul class="comments">${list.ma
 let page = null, seq = 0;
 const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
 const parse = () => { const [n = '', arg] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return [n || 'home', arg]; };
-const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'document', 'password', 'delete', 'about']]];
+const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate', 'report']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'document', 'password', 'delete', 'about']]];
 const logo = (cls = '') => html`<img class="logo ${cls}" src="${S.config?.settings.LogoURL || '/icons/icon.svg'}" alt="">`;
 
 function shell() {
@@ -367,6 +384,7 @@ const forms = {
     const helpModes = modesIn(f), photo = await pick(f, 'photo', 900), document = await pick(f, 'document', 1800);
     const r = await api('POST', '/auth/register', { ...d, helpModes, photo: photo && await toBase64(photo), document: document && await toBase64(document), acceptPolicy: !!d.acceptPolicy }); toast('ສະໝັກສະມາຊິກສຳເລັດ'); await signIn(r); },
   request: async (d) => { const r = await api('POST', '/requests', d); toast('ສົ່ງຄຳຂໍແລ້ວ ກຳລັງແຈ້ງອາສາສະໝັກ'); go('#/request/' + r.id); },
+  report: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/report`, d); toast('ສົ່ງລາຍງານແລ້ວ ຜູ້ດູແລຈະກວດເບິ່ງ'); go('#/request/' + f.dataset.id); },
   rate: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/rating`, { stars: Number(d.stars), comment: d.comment }); toast('ສົ່ງຄະແນນແລ້ວ ຂອບໃຈ'); go('#/requests/history'); },
   comment: async (d, f) => { await api('POST', `/posts/${f.dataset.id}/comments`, d); f.reset(); await reloadComments(); toast('ສົ່ງຄຳຄິດເຫັນແລ້ວ'); },
   document: async (d, f) => { S.me = await api('POST', '/me/document?type=' + encodeURIComponent(d.documentType), await pick(f, 'document', 1800)); toast('ສົ່ງເອກະສານແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); go('#/me'); },

@@ -7,7 +7,7 @@ import { same, text, oneOf, imageUrl, parseList } from '../lib/util.js';
 const TTL = 8 * 3600000;
 
 export function createAdmin(ctx) {
-  const { db, cfg, tokens, limiter, now, users, requests, content, events, files, push, background } = ctx;
+  const { db, cfg, tokens, limiter, now, users, requests, content, events, files, push, background, backup, reports } = ctx;
   const print = () => tokens.fingerprint('admin|' + cfg.adminUser + '|' + (cfg.adminPassword || cfg.adminPassHash));
 
   async function login(b, ip) {
@@ -32,6 +32,11 @@ export function createAdmin(ctx) {
   const audit = (action, target, detail = '') => db.insert('AuditLog', { At: now(), Action: action, Target: String(target), Detail: String(detail).slice(0, 300) });
   const auditLog = async () => (await db.all('AuditLog')).sort((a, b) => b.ID - a.ID).slice(0, 100).map((a) => ({ id: a.ID, at: a.At, action: a.Action, target: a.Target, detail: a.Detail }));
 
+  const alert = (msg) => background(push.toAdmin({ type: 'admin', ...msg }, print()));
+  const device = { add: (b) => push.addAdmin(b, print()), remove: (b) => push.removeAdmin(b), state: async (b) => ({ on: await push.hasAdmin(b, print()) }) };
+  async function alerts() {
+    return { documents: (await db.all('Users')).filter((u) => u.DocStatus === 'Pending' && u.Status !== 'Deleted').length, reports: (await db.all('Reports')).filter((r) => r.Status === 'Open').length };
+  }
   async function overview() {
     const rq = await db.all('Requests'), n = (s) => rq.filter((r) => r.Status === s).length;
     const ratings = await db.all('Ratings'), us = await db.all('Users');
@@ -42,7 +47,7 @@ export function createAdmin(ctx) {
       system: {
         database: cfg.demo ? 'ໂໝດຕົວຢ່າງ (ຂໍ້ມູນຫາຍເມື່ອປິດ)' : 'Firestore: ' + cfg.projectId, androidPush: !!cfg.serviceAccount,
         devices: us.reduce((s, u) => s + parseList(u.FcmTokens).length + parseList(u.WebPush).length, 0), online: events.count(),
-        documentsWaiting: us.filter((u) => u.DocStatus === 'Pending' && u.Status !== 'Deleted').length, driveFiles: (await content.driveLinks()).length, retentionDays: cfg.retentionDays
+        documentsWaiting: us.filter((u) => u.DocStatus === 'Pending' && u.Status !== 'Deleted').length, driveFiles: (await content.driveLinks()).length, retentionDays: cfg.retentionDays, lastBackup: await backup.last()
       }
     };
   }
@@ -110,5 +115,9 @@ export function createAdmin(ctx) {
     return '\ufeff' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   }
   const allRequests = async () => requests.present((await db.all('Requests')).sort((a, b) => b.ID - a.ID));
-  return { login, authenticate, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
+  const closeReport = async (id, b) => { const r = await reports.close(id, b); await audit('ປິດລາຍງານບັນຫາ', r.Topic, r.Reason); };
+  async function restoreMember(id, memberId) { const r = await backup.restoreMember(id, memberId); await audit('ກູ້ຄືນສະມາຊິກ', r.name); return r; }
+  async function restoreContent(id) { const r = await backup.restoreContent(id); await audit('ກູ້ຄືນເນື້ອຫາ', r.restored + ' ລາຍການ'); return r; }
+  async function downloadBackup(id) { const r = await backup.download(id); await audit('ດາວໂຫຼດຂໍ້ມູນສຳຮອງ', r.at); return r; }
+  return { login, authenticate, alert, alerts, device, closeReport, restoreMember, restoreContent, downloadBackup, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
 }

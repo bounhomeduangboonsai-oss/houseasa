@@ -15,7 +15,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 function start(env = {}) {
   const cfg = loadConfig({ FIRESTORE_EMULATOR_HOST: fs.host, TOKEN_SECRET: 'x'.repeat(40), PASSWORD_PEPPER: PEPPER, ADMIN_USER: 'boss', ADMIN_PASSWORD: 'super-secret', ...env });
   const rec = (to) => async (a, b) => { sent.push(to === 'user' ? { to: a, ...b } : { to, ...a }); };
-  const c = createContext(cfg, { push: { vapidPublicKey: 'k', toUser: rec('user'), toVolunteers: rec('volunteers'), toEveryone: rec('all'), register() {}, unregister() {} } });
+  const c = createContext(cfg, { push: { vapidPublicKey: 'k', toUser: rec('user'), toUsers: async (ids, m) => { sent.push({ to: 'helpers', ids, ...m }); }, toAdmin: async (m) => { sent.push({ to: 'admin', ...m }); }, addAdmin() {}, removeAdmin: async () => true, hasAdmin: async () => false, toEveryone: rec('all'), register() {}, unregister() {} } });
   return { c, s: createApp(c).listen(0) };
 }
 async function call(method, path, { token, body, raw } = {}) {
@@ -29,7 +29,7 @@ async function call(method, path, { token, body, raw } = {}) {
 const ok = async (...a) => { const r = await call(...a); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
 const ID = { helpModes: ['Online', 'Offline'], photo: PNG.toString('base64'), document: PNG.toString('base64'), documentType: 'ບັດປະຈຳຕົວ' };
 let phoneNo = 55550000;
-const signup = async (username, userType) => (await ok('POST', '/auth/register', { body: { username, password: 'password9', fullName: 'ທ້າວ ' + username, age: 30, gender: 'ຊາຍ', phone: '020' + ++phoneNo, userType, acceptPolicy: true, ...ID } }));
+const signup = async (username, userType, verify = true) => { const r = await ok('POST', '/auth/register', { body: { username, password: 'password9', fullName: 'ທ້າວ ' + username, age: 30, gender: 'ຊາຍ', phone: '020' + ++phoneNo, userType, acceptPolicy: true, ...ID } }); if (verify) await ctx.db.update('Users', r.user.id, { DocStatus: 'Verified' }); return r; };
 const tomorrow = () => ctx.now(new Date(Date.now() + 86400000)).slice(0, 10);
 const newReq = (extra = {}) => ({ fullName: 'ນາງ ກ', age: 60, gender: 'ຍິງ', topic: 'ຂໍລົດ', details: 'ໄປໂຮງໝໍ', originName: 'A', destName: 'B', date: tomorrow(), time: '08:30', ...extra });
 
@@ -100,7 +100,7 @@ test('ວົງຈອນຄຳຂໍ: ສ້າງ, ຮັບພ້ອມກັ�
   const me = await ok('GET', '/me', { token: lose.token });
   assert.equal(me.helpCount, 1); assert.equal(me.rating.average, 5);
   assert.equal((await ok('GET', '/requests/history', { token: lose.token }))[0].received.stars, 5);
-  assert.ok(sent.some((s) => s.to === 'volunteers') && sent.some((s) => String(s.to) === String(h.user.id)));
+  assert.ok(sent.some((s) => s.to === 'helpers') && sent.some((s) => String(s.to) === String(h.user.id)));
 });
 test('ຂໍ້ມູນຖືກແກ້ຈາກບ່ອນອື່ນ (cache ເກົ່າ): ຕ້ອງບໍ່ຂຽນທັບ', async () => {
   const h = await signup('helper2', 'Helper'), v = await signup('vol3', 'Volunteer');
@@ -208,6 +208,65 @@ test('ລົງທະບຽນ: ຮູບ, ເອກະສານ, ຮູບແ�
   await ok('PUT', '/admin/settings', { token, body: { RequirePhoto: 'yes', RequireDocument: 'yes' } });
   const gone = await signup('leaver', 'Helper'), gk = '/Users/' + String(gone.user.id).padStart(10, '0'), gd = fs.docs.get(gk).fields.DocID.stringValue;
   await ok('POST', '/me/delete', { token: gone.token, body: { password: 'password9' } }); assert.ok(!fs.docs.has('/Documents/' + gd));
+});
+test('ອາສາສະໝັກຕ້ອງຜ່ານການກວດກ່ອນເບິ່ງ ແລະ ຮັບຄຳຂໍ', async () => {
+  const h = await signup('vhelp', 'Helper'), v = await signup('vvol', 'Volunteer', false), { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } });
+  assert.ok(sent.some((s) => s.to === 'admin' && s.body.includes('vvol')));
+  sent.length = 0; const r = await ok('POST', '/requests', { token: h.token, body: newReq() });
+  assert.ok(!sent.find((s) => s.to === 'helpers').ids.includes(v.user.id)); assert.equal(v.user.canHelp, false);
+  for (const [m, p] of [['GET', '/requests/pending'], ['GET', '/requests/' + r.id], ['GET', `/requests/${r.id}/contact`], ['POST', `/requests/${r.id}/accept`], ['POST', `/requests/${r.id}/report`]]) assert.equal((await call(m, p, { token: v.token, ...(m === 'POST' && { body: { reason: 'ອື່ນໆ', detail: 'x' } }) })).status, 403, p);
+  await ok('PUT', '/admin/settings', { token, body: { VerifyVolunteers: 'no' } }); await ok('GET', '/requests/' + r.id, { token: v.token });
+  await ok('PUT', '/admin/settings', { token, body: { VerifyVolunteers: 'yes' } }); await ok('POST', `/admin/members/${v.user.id}/verify`, { token, body: { status: 'Verified' } });
+  assert.equal((await ok('GET', '/me', { token: v.token })).canHelp, true); await ok('POST', `/requests/${r.id}/accept`, { token: v.token });
+  // ລາຍງານບັນຫາ
+  const x = await signup('vother', 'Helper');
+  assert.equal((await call('POST', `/requests/${r.id}/report`, { token: x.token, body: { reason: 'ອື່ນໆ', detail: 'x' } })).status, 403);
+  assert.equal((await call('POST', `/requests/${r.id}/report`, { token: h.token, body: { reason: 'ບໍ່ຮູ້', detail: 'x' } })).status, 400);
+  await ok('POST', `/requests/${r.id}/report`, { token: h.token, body: { reason: 'ບໍ່ມາຕາມນັດ', detail: 'ລໍຖ້າ 2 ຊົ່ວໂມງ' } });
+  assert.equal((await call('POST', `/requests/${r.id}/report`, { token: h.token, body: { reason: 'ອື່ນໆ', detail: 'x' } })).status, 409);
+  assert.equal((await call('GET', '/admin/reports', { token: h.token })).status, 401);
+  const [rep] = await ok('GET', '/admin/reports', { token }); assert.equal(rep.target.id, v.user.id); assert.equal(rep.reporter.id, h.user.id);
+  assert.ok(!sent.some((s) => s.to === 'admin' && JSON.stringify(s).includes('ລໍຖ້າ 2')));
+  assert.equal((await ok('GET', '/admin/alerts', { token })).reports, 1);
+  await ok('POST', `/admin/reports/${rep.id}/close`, { token, body: { note: 'ໂທຫາແລ້ວ' } }); assert.equal((await call('POST', `/admin/reports/${rep.id}/close`, { token, body: {} })).status, 409);
+});
+test('ສຳຮອງ ແລະ ກູ້ຄືນ', async () => {
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } });
+  const day = await ctx.backup.daily(); assert.equal(day.Kind, 'daily'); assert.equal(await ctx.backup.daily(), null, 'ມື້ລະເທື່ອ');
+  const h = await signup('lost', 'Helper'), self = await signup('selfgone', 'Helper'), r = await ok('POST', '/requests', { token: h.token, body: newReq({ topic: 'ຄຳຂໍທີ່ຫາຍ' }) });
+  const post = await ok('POST', '/admin/posts', { token, body: { title: 'ຂ່າວຫາຍ', content: 'x' } });
+  await ok('POST', '/me/delete', { token: self.token, body: { password: 'password9' } });
+  const beforeCount = (await ok('GET', '/admin/backups', { token })).length;
+  await ok('DELETE', '/admin/members/' + h.user.id, { token });
+  const list = await ok('GET', '/admin/backups', { token }); assert.equal(list.length, beforeCount + 1); assert.equal(list[0].kind, 'delete');
+  const raw = [...fs.docs].filter(([k]) => k.startsWith('/BackupData/')).map(([, d]) => Buffer.from(d.fields.Data.bytesValue, 'base64')); assert.ok(raw.length && raw.every((b) => b[0] !== 0x1f || b[1] !== 0x8b));
+  assert.equal((await call('POST', '/auth/login', { body: { username: 'lost', password: 'password9' } })).status, 400);
+  const p = await ok('GET', '/admin/backups/' + list[0].id, { token }); assert.ok(p.members.some((m) => m.id === h.user.id)); assert.ok(!p.members.some((m) => m.id === self.user.id));
+  await ok('POST', `/admin/backups/${list[0].id}/members/${h.user.id}`, { token });
+  const back = await ok('POST', '/auth/login', { body: { username: 'lost', password: 'password9' } }); assert.equal(back.user.photoUrl, '');
+  assert.equal((await ok('GET', '/requests/' + r.id, { token: back.token })).topic, 'ຄຳຂໍທີ່ຫາຍ');
+  assert.equal((await call('POST', `/admin/backups/${list[0].id}/members/${h.user.id}`, { token })).status, 409);
+  await ctx.backup.create('manual'); const m = (await ok('GET', '/admin/backups', { token }))[0].id;
+  assert.equal((await call('POST', `/admin/backups/${m}/members/${self.user.id}`, { token })).status, 404);
+  await ok('DELETE', '/admin/posts/' + post.id, { token }); assert.equal((await ok('POST', `/admin/backups/${m}/content`, { token })).restored, 1);
+  assert.ok((await ok('GET', '/admin/posts', { token })).some((x) => x.title === 'ຂ່າວຫາຍ'));
+  const dl = JSON.stringify(await ok('GET', `/admin/backups/${m}/download`, { token })); assert.ok(!/s2\$|"Password"/.test(dl));
+  // ລຶບຊຸດເກົ່າ ແຕ່ເຫຼືອຢ່າງໜ້ອຍ 7
+  for (const b of await ctx.db.all('Backups')) await ctx.db.update('Backups', b.ID, { At: '2020-01-01 00:00:00' });
+  for (let i = 0; i < 9; i++) await ctx.backup.create('manual');
+  const left = await ctx.db.all('Backups'); assert.ok(left.every((b) => !b.At.startsWith('2020')) && left.length === 9);
+  assert.equal([...fs.docs.keys()].filter((k) => k.startsWith('/BackupData/')).length, left.reduce((s, b) => s + b.Parts, 0));
+});
+test('ອຸປະກອນແຈ້ງເຕືອນຜູ້ດູແລ', async () => {
+  const { createPush } = await import('../src/lib/push.js'); const got = [];
+  const push = createPush({ ...ctx, auth: null, sendWeb: async (s, p) => { got.push([s.endpoint, JSON.parse(p)]); } });
+  const body = { type: 'web', subscription: { endpoint: 'https://fcm.googleapis.com/x/1', keys: { p256dh: 'a', auth: 'b' } } };
+  await assert.rejects(push.addAdmin({ subscription: { ...body.subscription, endpoint: 'https://evil.test/' } }, 'f1'));
+  await push.addAdmin(body, 'f1'); await push.addAdmin(body, 'f1'); await push.toAdmin({ title: 't', path: 'admin#/reports' }, 'f1');
+  assert.equal(got.length, 1); assert.equal(got[0][1].admin, true);
+  assert.equal(await push.hasAdmin({ type: 'web', endpoint: body.subscription.endpoint }, 'f1'), true);
+  await push.toAdmin({ title: 't' }, 'f2'); assert.equal(got.length, 1, 'ປ່ຽນລະຫັດຜູ້ດູແລແລ້ວ ອຸປະກອນເກົ່າບໍ່ໄດ້ຮັບ');
+  await push.removeAdmin({ type: 'web', endpoint: body.subscription.endpoint }); await push.toAdmin({ title: 't' }, 'f1'); assert.equal(got.length, 1);
 });
 test('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອຖືກລັອກ', async () => {
   for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { body: { username: 'vol1', password: 'x' } });

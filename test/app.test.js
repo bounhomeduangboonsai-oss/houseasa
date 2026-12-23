@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js';
 import { legacyDigest } from '../src/lib/security.js';
 import { intlPhone, httpUrl, imageUrl } from '../src/lib/util.js';
 
-const PEPPER = 'pepper-from-apps-script';
+const PEPPER = 'pepper-from-apps-script-0123456789';
 let fs, ctx, srv, base; const sent = [];
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 

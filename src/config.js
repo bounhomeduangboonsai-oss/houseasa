@@ -20,7 +20,9 @@ function readServiceAccount(env) {
 
 const int = (v, d) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
 
-export function loadConfig(env = process.env, argv = []) {
+export function loadConfig(rawEnv = process.env, argv = []) {
+  // ຕັດຍະຫວ່າງ/ແຖວໃໝ່ທີ່ຕິດມາຕອນວາງຄ່າ
+  const env = Object.fromEntries(Object.entries(rawEnv).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
   const demo = argv.includes('--demo');
   const emulator = env.FIRESTORE_EMULATOR_HOST || '';
   const sa = demo ? null : readServiceAccount(env);
@@ -30,6 +32,7 @@ export function loadConfig(env = process.env, argv = []) {
     if (!env.ADMIN_USER) problems.push('ຂາດ ADMIN_USER');
     if (!env.ADMIN_PASSWORD && !env.ADMIN_PASS_HASH) problems.push('ຂາດ ADMIN_PASSWORD');
     if (env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.length < 8) problems.push('ADMIN_PASSWORD ຕ້ອງມີຢ່າງໜ້ອຍ 8 ຕົວອັກສອນ');
+    if (env.PASSWORD_PEPPER && env.PASSWORD_PEPPER.length < 20) problems.push('PASSWORD_PEPPER ສັ້ນເກີນໄປ ກະລຸນາຄັດລອກໃໝ່ໃຫ້ຄົບ');
     if (!sa && !env.TOKEN_SECRET) problems.push('ຂາດ TOKEN_SECRET');
   }
   if (problems.length) {

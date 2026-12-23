@@ -1,0 +1,153 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import helmet from 'helmet';
+import compression from 'compression';
+import { AppError, bad, notFound, tooMany } from './lib/errors.js';
+import { MAX_AUDIO } from './lib/files.js';
+
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+export function createApp(ctx) {
+  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log } = ctx;
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', cfg.trustProxy);
+  app.use(helmet({
+    contentSecurityPolicy: { useDefaults: false, directives: {
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'"],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://drive.google.com', 'https://*.googleusercontent.com'], mediaSrc: ["'self'", 'blob:'],
+      workerSrc: ["'self'"], manifestSrc: ["'self'"], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"]
+    } },
+    crossOriginEmbedderPolicy: false, referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+  }));
+  app.use((req, res, next) => { res.setHeader('X-App', 'houseasa'); res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(), payment=()'); next(); });
+  app.use(compression({ filter: (req, res) => !/event-stream/.test(String(res.getHeader('content-type'))) && compression.filter(req, res) }));
+
+  const ip = (req) => (cfg.onRender && req.get('cf-connecting-ip')) || req.ip || '';
+  const bearer = (req) => (/^Bearer (.+)$/.exec(req.get('authorization') || '') || [])[1];
+  const h = (fn) => async (req, res) => { const out = await fn(req, res); if (!res.headersSent) res.json(out ?? { ok: true }); };
+
+  app.get('/healthz', (req, res) => res.json({ ok: true }));
+  app.get('/files/:id', async (req, res) => {
+    const f = /^[a-f0-9]{24}$/.test(req.params.id) ? await files.read(req.params.id) : null;
+    if (!f) throw notFound('ບໍ່ພົບໄຟລ໌');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.type(f.mime);
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.get('range') || '');      // ເຄື່ອງຫຼິ້ນສຽງໃນ iPhone ຕ້ອງການ Range
+    if (m && Number(m[1]) < f.data.length) {
+      const a = Number(m[1]), b = Math.min(m[2] ? Number(m[2]) : Infinity, f.data.length - 1);
+      if (b >= a) return res.status(206).set({ 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${b}/${f.data.length}` }).send(f.data.subarray(a, b + 1));
+    }
+    res.set('Accept-Ranges', 'bytes').send(f.data);
+  });
+
+  const api = express.Router();
+  api.use((req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const k = 'api:' + ip(req);
+    if (limiter.hit(k, 60000) > 1500) throw tooMany();
+    next();
+  });
+  const upload = express.raw({ type: () => true, limit: MAX_AUDIO + 1024 });
+  const json = express.json({ limit: '64kb' });
+  api.use((req, res, next) => (/\/uploads$/.test(req.path) ? next() : json(req, res, next)));
+
+  // ---------- ບໍ່ຕ້ອງເຂົ້າສູ່ລະບົບ ----------
+  api.get('/config', h(async () => ({ settings: await content.settings(), vapidKey: push.vapidPublicKey, demo: cfg.demo, stats: await users.stats() })));
+  api.get('/about', h(async () => ({ topics: await content.about(), contacts: await content.contacts() })));
+  api.post('/auth/register', h((req) => users.register(req.body, ip(req))));
+  api.post('/auth/login', h((req) => users.login(req.body, ip(req))));
+
+  // ---------- ຜູ້ດູແລ ----------
+  api.post('/admin/login', h((req) => admin.login(req.body, ip(req))));
+  const adm = express.Router();
+  adm.use((req, res, next) => { admin.authenticate(bearer(req)); next(); });
+  const id = (req) => { const n = Number(req.params.id); if (!Number.isInteger(n) || n < 1) throw notFound(); return n; };
+  const act = (action, fn, target = (req) => req.body?.title || req.params.id || '') => h(async (req) => { const out = await fn(req); await admin.audit(action, target(req)); return out; });
+  adm.get('/overview', h(() => admin.overview()));
+  adm.get('/members', h(() => admin.members()));
+  adm.patch('/members/:id', h((req) => admin.editMember(id(req), req.body)));
+  adm.post('/members/:id/password', h((req) => admin.resetPassword(id(req))));
+  adm.delete('/members/:id', h((req) => admin.removeMember(id(req))));
+  adm.get('/requests', h(() => admin.allRequests()));
+  adm.post('/requests/:id/cancel', h(async (req) => { const r = await requests.cancel(id(req), null); await admin.audit('ຍົກເລີກຄຳຂໍ', r.Topic); }));
+  adm.get('/posts', h(() => content.posts(null)));
+  adm.post('/posts', act('ເພີ່ມໂພສ', (req) => content.addPost(req.body)));
+  adm.put('/posts/:id', act('ແກ້ໄຂໂພສ', (req) => content.editPost(id(req), req.body)));
+  adm.delete('/posts/:id', act('ລຶບໂພສ', (req) => content.removePost(id(req))));
+  adm.get('/posts/:id/comments', h((req) => content.comments(id(req), null)));
+  adm.delete('/comments/:id', act('ລຶບຄຳຄິດເຫັນ', (req) => content.removeComment(id(req), null)));
+  adm.put('/settings', act('ແກ້ໄຂການຕັ້ງຄ່າ', (req) => content.saveSettings(req.body), (req) => Object.keys(req.body || {}).join(', ')));
+  adm.post('/about', act('ເພີ່ມຫົວຂໍ້ກ່ຽວກັບໂຄງການ', (req) => content.addAbout(req.body)));
+  adm.put('/about/:id', act('ແກ້ໄຂຫົວຂໍ້ກ່ຽວກັບໂຄງການ', (req) => content.editAbout(id(req), req.body)));
+  adm.delete('/about/:id', act('ລຶບຫົວຂໍ້ກ່ຽວກັບໂຄງການ', (req) => content.removeAbout(id(req))));
+  adm.post('/contacts', act('ເພີ່ມຊ່ອງທາງຕິດຕໍ່', (req) => content.addContact(req.body)));
+  adm.put('/contacts/:id', act('ແກ້ໄຂຊ່ອງທາງຕິດຕໍ່', (req) => content.editContact(id(req), req.body)));
+  adm.delete('/contacts/:id', act('ລຶບຊ່ອງທາງຕິດຕໍ່', (req) => content.removeContact(id(req))));
+  adm.post('/contacts/:id/items', act('ເພີ່ມລາຍການຕິດຕໍ່', (req) => content.addItem(id(req), req.body), (req) => req.body?.text || ''));
+  adm.put('/contact-items/:id', act('ແກ້ໄຂລາຍການຕິດຕໍ່', (req) => content.editItem(id(req), req.body), (req) => req.body?.text || ''));
+  adm.delete('/contact-items/:id', act('ລຶບລາຍການຕິດຕໍ່', (req) => content.removeItem(id(req))));
+  adm.post('/uploads', upload, h(async (req) => ({ url: await files.save(req.body, req.query.kind === 'audio' ? 'audio' : 'image', 'admin') })));
+  adm.get('/audit', h(() => admin.auditLog()));
+  adm.post('/reload', h(() => { db.clear(); }));
+  adm.post('/migrate-drive', act('ຍ້າຍໄຟລ໌ຈາກ Google Drive', () => content.migrateDrive()));
+  adm.get('/export/:what', async (req, res) => {
+    if (!['members', 'requests'].includes(req.params.what)) throw notFound();
+    const csv = await admin.exportCsv(req.params.what);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="houseasa-${req.params.what}.csv"` }).send(csv);
+  });
+  api.use('/admin', adm, () => { throw notFound('ບໍ່ພົບທີ່ຢູ່ນີ້'); });
+
+  // ---------- ສະມາຊິກ ----------
+  const u = express.Router();
+  u.use(async (req, res, next) => { req.me = await users.authenticate(bearer(req)); next(); });
+  u.get('/me', h((req) => users.profile(req.me)));
+  u.patch('/me', h((req) => users.updateMe(req.me, req.body || {})));
+  u.post('/me/password', h((req) => users.changePassword(req.me, req.body)));
+  u.post('/me/delete', h((req) => users.deleteMe(req.me, req.body)));
+  u.post('/me/uploads', (req, res, next) => { const k = 'up:' + req.me.ID; if (limiter.hit(k, 3600000) > 20) throw tooMany(); next(); }, upload,
+    h(async (req) => ({ url: await files.save(req.body, 'image', 'u' + req.me.ID) })));
+  u.post('/push', h((req) => push.register(req.me, req.body)));
+  u.post('/push/remove', h((req) => push.unregister(req.me, req.body)));
+  u.get('/events', (req, res) => events.add(req.me, res));
+  u.get('/requests/pending', h((req) => requests.pending(req.me)));
+  u.get('/requests/active', h((req) => requests.active(req.me)));
+  u.get('/requests/history', h((req) => requests.history(req.me)));
+  u.get('/requests/to-rate', h((req) => requests.toRate(req.me)));
+  u.post('/requests', h((req) => requests.create(req.me, req.body)));
+  u.get('/requests/:id', h((req) => requests.get(req.me, id(req))));
+  u.get('/requests/:id/contact', h((req) => requests.contact(req.me, id(req))));
+  u.post('/requests/:id/accept', h((req) => requests.accept(req.me, id(req))));
+  u.post('/requests/:id/release', h((req) => requests.release(req.me, id(req))));
+  u.post('/requests/:id/cancel', h(async (req) => { await requests.cancel(id(req), req.me); }));
+  u.post('/requests/:id/complete', h((req) => requests.complete(req.me, id(req))));
+  u.post('/requests/:id/rating', h((req) => requests.rate(req.me, id(req), req.body)));
+  u.get('/posts', h((req) => content.posts(req.me.ID)));
+  u.put('/posts/:id/like', h((req) => { if (typeof req.body?.liked !== 'boolean') throw bad('ຂໍ້ມູນບໍ່ຖືກຕ້ອງ'); return content.like(req.me, id(req), req.body.liked); }));
+  u.post('/posts/:id/share', h((req) => content.share(req.me, id(req))));
+  u.get('/posts/:id/comments', h((req) => content.comments(id(req), req.me.ID)));
+  u.post('/posts/:id/comments', h((req) => content.addComment(req.me, id(req), req.body)));
+  u.delete('/comments/:id', h((req) => content.removeComment(id(req), req.me)));
+  api.use(u);
+  api.use(() => { throw notFound('ບໍ່ພົບທີ່ຢູ່ນີ້'); });
+  app.use('/api', api);
+
+  // ---------- ໜ້າເວັບ ----------
+  app.get('/admin', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(PUBLIC, 'admin.html')));
+  app.use(express.static(PUBLIC, {
+    setHeaders: (res, file) => res.setHeader('Cache-Control', /[\\/](fonts|icons)[\\/]/.test(file) ? 'public, max-age=2592000' : 'no-cache')
+  }));
+  app.use((req, res) => res.redirect(302, '/'));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return res.end();
+    if (err instanceof AppError) return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: { code: 'too_large', message: 'ຂໍ້ມູນ ຫຼື ໄຟລ໌ໃຫຍ່ເກີນໄປ' } });
+    if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: { code: 'invalid', message: 'ຂໍ້ມູນບໍ່ຖືກຕ້ອງ' } });
+    log.error(req.method + ' ' + req.path, err.stack || err.message);
+    res.status(503).json({ error: { code: 'server', message: 'ເຊີບເວີມີບັນຫາຊົ່ວຄາວ ກະລຸນາລອງໃໝ່ອີກຄັ້ງ' } });
+  });
+  return app;
+}

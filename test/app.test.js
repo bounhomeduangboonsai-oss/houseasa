@@ -1,0 +1,226 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { mockFirestore } from './mock-firestore.js';
+import { loadConfig } from '../src/config.js';
+import { createContext } from '../src/context.js';
+import { createApp } from '../src/app.js';
+import { legacyDigest } from '../src/lib/security.js';
+import { intlPhone, httpUrl, imageUrl } from '../src/lib/util.js';
+
+const PEPPER = 'pepper-from-apps-script';
+let fs, ctx, srv, base; const sent = [];
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+function start(env = {}) {
+  const cfg = loadConfig({ FIRESTORE_EMULATOR_HOST: fs.host, TOKEN_SECRET: 'x'.repeat(40), PASSWORD_PEPPER: PEPPER, ADMIN_USER: 'boss', ADMIN_PASSWORD: 'super-secret', ...env });
+  const rec = (to) => async (a, b) => { sent.push(to === 'user' ? { to: a, ...b } : { to, ...a }); };
+  const c = createContext(cfg, { push: { vapidPublicKey: 'k', toUser: rec('user'), toVolunteers: rec('volunteers'), toEveryone: rec('all'), register() {}, unregister() {} } });
+  return { c, s: createApp(c).listen(0) };
+}
+async function call(method, path, { token, body, raw } = {}) {
+  const res = await fetch(base + '/api' + path, {
+    method, headers: { ...(token && { authorization: 'Bearer ' + token }), ...(raw ? { 'content-type': 'image/png' } : { 'content-type': 'application/json' }) },
+    body: raw || (body ? JSON.stringify(body) : undefined)
+  });
+  const t = await res.text(); let j; try { j = JSON.parse(t); } catch { j = t; }
+  return { status: res.status, body: j };
+}
+const ok = async (...a) => { const r = await call(...a); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
+let phoneNo = 55550000;
+const signup = async (username, userType) => (await ok('POST', '/auth/register', { body: { username, password: 'password9', fullName: 'ທ້າວ ' + username, age: 30, gender: 'ຊາຍ', phone: '020' + ++phoneNo, userType, acceptPolicy: true } }));
+const tomorrow = () => ctx.now(new Date(Date.now() + 86400000)).slice(0, 10);
+const newReq = (extra = {}) => ({ fullName: 'ນາງ ກ', age: 60, gender: 'ຍິງ', topic: 'ຂໍລົດ', details: 'ໄປໂຮງໝໍ', originName: 'A', destName: 'B', date: tomorrow(), time: '08:30', ...extra });
+
+before(async () => {
+  fs = await mockFirestore();
+  // ຂໍ້ມູນແບບທີ່ Apps Script ບັນທຶກໄວ້
+  const salt = crypto.randomBytes(16).toString('hex');
+  const u = (ID, Username, Password, UserType, Phone) => fs.put('Users', String(ID).padStart(10, '0'), { ID, Username, Password, FullName: 'ເກົ່າ ' + ID, Age: '40', Gender: 'ຊາຍ', Phone, WhatsApp: Phone, UserType, AvgRating: 0, RatingCount: 0, CreatedAt: '2026-01-01 10:00:00', PhotoURL: '', HelpedCount: 3, ReceivedHelpCount: 0, FcmTokens: '[]' });
+  u(1, 'OldHashed', `v1$1000$${salt}$${legacyDigest('oldpass', salt, 1000, PEPPER)}`, 'Volunteer', '02011112222');
+  u(2, 'oldplain', '1234', 'Helper', '02033334444');
+  fs.put('Settings', 'WelcomeTitle', { Key: 'WelcomeTitle', Value: 'ຂໍ້ຄວາມເກົ່າ' });
+  fs.put('Ratings', '0000000001', { ID: 1, RequestID: 57, RaterID: 2, RateeID: 1, Direction: 'toVolunteer', Stars: 4, Comment: '', CreatedAt: '2026-01-02 10:00:00' });
+  const r = start(); ctx = r.c; srv = r.s; base = 'http://127.0.0.1:' + srv.address().port;
+});
+after(() => { ctx.events.close(); srv.closeAllConnections(); srv.close(); fs.close(); });
+
+test('ບັນຊີເກົ່າເຂົ້າໄດ້ ແລະ ລະຫັດຖືກອັບເກຣດ', async () => {
+  const a = await ok('POST', '/auth/login', { body: { username: 'oldhashed', password: 'oldpass' } });
+  assert.equal(a.user.rating.average, 4); assert.equal(a.user.helpCount, 3);
+  await ok('POST', '/auth/login', { body: { username: 'oldplain', password: '1234' } });
+  for (const id of ['0000000001', '0000000002']) assert.match(fs.docs.get('/Users/' + id).fields.Password.stringValue, /^s2\$/);
+  await ok('GET', '/me', { token: a.token });
+  await ok('POST', '/auth/login', { body: { username: 'oldhashed', password: 'oldpass' } });
+  assert.equal((await call('POST', '/auth/login', { body: { username: 'oldhashed', password: 'wrong' } })).status, 400);
+  assert.equal((await ok('GET', '/config')).settings.WelcomeTitle, 'ຂໍ້ຄວາມເກົ່າ');
+});
+test('ຂາດ PASSWORD_PEPPER ຕ້ອງບອກຊັດເຈນ ບໍ່ແມ່ນ “ລະຫັດຜິດ”', async () => {
+  fs.put('Users', '0000000003', { ID: 3, Username: 'nop', Password: `v1$1000$${'a'.repeat(32)}$abc`, UserType: 'Helper', Phone: '02099998888', FullName: 'x' });
+  const r = start({ PASSWORD_PEPPER: '' });
+  await assert.rejects(r.c.users.login({ username: 'nop', password: 'x' }, '1'), /ຕັ້ງຄ່າບໍ່ຄົບ/);
+  r.s.close();
+});
+test('ສະໝັກ: ກັນຊື່ ແລະ ເບີຊ້ຳ, ກວດຂໍ້ມູນ', async () => {
+  const b = { username: 'dup', password: 'password9', fullName: 'x', age: 20, gender: 'ຊາຍ', phone: '+856 20 1111 2222', userType: 'Helper', acceptPolicy: true };
+  assert.equal((await call('POST', '/auth/register', { body: b })).body.error.code, 'phone_taken');
+  assert.equal((await call('POST', '/auth/register', { body: { ...b, phone: '02077776666', username: 'OLDPLAIN' } })).body.error.code, 'username_taken');
+  assert.equal((await call('POST', '/auth/register', { body: { ...b, phone: '02077776666', userType: 'Admin' } })).status, 400);
+  assert.equal((await call('POST', '/auth/register', { body: { ...b, phone: '02077776666', password: '1234567' } })).status, 400);
+  const rs = await Promise.all([1, 2, 3].map(() => call('POST', '/auth/register', { body: { ...b, phone: '02077776666', username: 'race' } })));
+  assert.deepEqual(rs.map((r) => r.status).sort(), [200, 409, 409]);
+});
+test('ວົງຈອນຄຳຂໍ: ສ້າງ, ຮັບພ້ອມກັນ, ຄືນ, ສຳເລັດ, ໃຫ້ຄະແນນ', async () => {
+  const h = await signup('helper1', 'Helper'), v1 = await signup('vol1', 'Volunteer'), v2 = await signup('vol2', 'Volunteer'), x = await signup('other', 'Helper');
+  assert.equal((await call('POST', '/requests', { token: v1.token, body: newReq() })).status, 403);
+  assert.equal((await call('POST', '/requests', { token: h.token, body: newReq({ originUrl: 'javascript:alert(1)' }) })).status, 400);
+  assert.equal((await call('POST', '/requests', { token: h.token, body: newReq({ date: '2020-01-01' }) })).status, 400);
+  const r = await ok('POST', '/requests', { token: h.token, body: newReq() });
+  assert.equal(r.id, 58, 'ID ຕ້ອງບໍ່ຊ້ຳກັບຄຳຂໍເກົ່າ (57) ທີ່ຍັງມີຄະແນນ');
+  assert.equal((await call('GET', '/requests/pending', { token: h.token })).status, 403);
+  assert.equal((await ok('GET', '/requests/pending', { token: v1.token })).length, 1);
+  assert.equal((await call('GET', '/requests/' + r.id, { token: x.token })).status, 403);
+  assert.equal((await call('GET', `/requests/${r.id}/contact`, { token: x.token })).status, 403);
+  assert.match((await ok('GET', `/requests/${r.id}/contact`, { token: v1.token })).whatsapp, /^85620/);
+  const both = await Promise.all([v1, v2].map((v) => call('POST', `/requests/${r.id}/accept`, { token: v.token })));
+  assert.deepEqual(both.map((b) => b.status).sort(), [200, 409]);
+  const [win, lose] = both[0].status === 200 ? [v1, v2] : [v2, v1];
+  assert.equal((await call('GET', '/requests/' + r.id, { token: lose.token })).status, 403);
+  assert.equal((await call('POST', `/requests/${r.id}/release`, { token: lose.token })).status, 403);
+  await ok('POST', `/requests/${r.id}/release`, { token: win.token });
+  await ok('POST', `/requests/${r.id}/accept`, { token: lose.token });
+  assert.equal((await call('POST', `/requests/${r.id}/rating`, { token: h.token, body: { stars: 5 } })).status, 409);
+  await ok('POST', `/requests/${r.id}/complete`, { token: lose.token });
+  assert.equal((await call('POST', `/requests/${r.id}/complete`, { token: lose.token })).status, 409);
+  assert.equal((await call('POST', `/requests/${r.id}/cancel`, { token: h.token })).status, 409);
+  assert.equal((await ok('GET', '/requests/to-rate', { token: h.token })).length, 1);
+  await ok('POST', `/requests/${r.id}/rating`, { token: h.token, body: { stars: 5, comment: 'ດີ' } });
+  assert.equal((await call('POST', `/requests/${r.id}/rating`, { token: h.token, body: { stars: 1 } })).status, 409);
+  const me = await ok('GET', '/me', { token: lose.token });
+  assert.equal(me.helpCount, 1); assert.equal(me.rating.average, 5);
+  assert.equal((await ok('GET', '/requests/history', { token: lose.token }))[0].received.stars, 5);
+  assert.ok(sent.some((s) => s.to === 'volunteers') && sent.some((s) => String(s.to) === String(h.user.id)));
+});
+test('ຂໍ້ມູນຖືກແກ້ຈາກບ່ອນອື່ນ (cache ເກົ່າ): ຕ້ອງບໍ່ຂຽນທັບ', async () => {
+  const h = await signup('helper2', 'Helper'), v = await signup('vol3', 'Volunteer');
+  const r = await ok('POST', '/requests', { token: h.token, body: newReq() });
+  const key = '/Requests/' + String(r.id).padStart(10, '0'), d = fs.docs.get(key);
+  fs.docs.set(key, { ...d, updateTime: '2030-01-01T00:00:00Z', fields: { ...d.fields, Status: { stringValue: 'Accepted' }, VolunteerID: { integerValue: '1' } } });
+  assert.equal((await call('POST', `/requests/${r.id}/accept`, { token: v.token })).body.error.code, 'taken');
+});
+test('ລຶບຄຳຂໍເກົ່າ ແຕ່ບໍ່ໃຊ້ ID ຊ້ຳ', async () => {
+  const h = await signup('helper3', 'Helper');
+  const r = await ok('POST', '/requests', { token: h.token, body: newReq() });
+  await ok('POST', `/requests/${r.id}/cancel`, { token: h.token });
+  await ctx.db.update('Requests', r.id, { CancelledAt: '2020-01-01 00:00:00' });
+  assert.equal(await ctx.requests.purge(), 1);
+  assert.ok((await ok('POST', '/requests', { token: h.token, body: newReq() })).id > r.id);
+});
+test('ໄຟລ໌: ຕ້ອງເຂົ້າລະບົບ, ກວດຊະນິດ, ໃຊ້ໄຟລ໌ຂອງຄົນອື່ນບໍ່ໄດ້', async () => {
+  const a = await signup('pic1', 'Helper'), b = await signup('pic2', 'Helper');
+  assert.equal((await call('POST', '/me/uploads', { raw: PNG })).status, 401);
+  assert.equal((await call('POST', '/me/uploads', { token: a.token, raw: Buffer.from('<script>alert(1)</script>') })).status, 400);
+  const { url } = await ok('POST', '/me/uploads', { token: a.token, raw: PNG });
+  assert.equal((await call('PATCH', '/me', { token: b.token, body: { photoUrl: url } })).status, 400);
+  assert.equal((await ok('PATCH', '/me', { token: a.token, body: { photoUrl: url } })).photoUrl, url);
+  const f = await fetch(base + url); assert.equal(f.headers.get('content-type'), 'image/png'); assert.deepEqual(Buffer.from(await f.arrayBuffer()), PNG);
+  const big = Buffer.concat([Buffer.from('ID3'), crypto.randomBytes(1700 * 1024)]);       // ຫຼາຍຕອນ
+  const u2 = await ctx.files.save(big, 'audio', 'admin'), fresh = start();
+  assert.deepEqual((await fresh.c.files.read(u2.split('/').pop())).data, big); fresh.s.close();
+  const part = await fetch(base + u2, { headers: { range: 'bytes=0-9' } }); assert.equal(part.status, 206); assert.equal((await part.arrayBuffer()).byteLength, 10);
+  await ok('PATCH', '/me', { token: a.token, body: { photoUrl: '' } });
+  assert.equal((await fetch(base + url)).status, 404);
+});
+test('ໂພສ, ໄລ, ແຊ, ຄອມເມັນ ແລະ ສິດຜູ້ດູແລ', async () => {
+  const u = await signup('reader', 'Helper'), w = await signup('reader2', 'Volunteer');
+  assert.equal((await call('POST', '/admin/posts', { token: u.token, body: { title: 'x' } })).status, 401);
+  assert.equal((await call('POST', '/admin/login', { body: { username: 'boss', password: 'nope' } })).status, 400);
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } });
+  assert.equal((await call('GET', '/me', { token })).status, 401);
+  const p = await ok('POST', '/admin/posts', { token, body: { title: 'ຂ່າວ', content: 'ກ\nຂ', notify: true } });
+  assert.ok(sent.some((s) => s.to === 'all'));
+  const L = (t, liked) => ok('PUT', `/posts/${p.id}/like`, { token: t, body: { liked } });
+  await Promise.all([L(u.token, true), L(u.token, true)]); assert.equal((await L(w.token, true)).likes, 2); assert.equal((await L(u.token, false)).likes, 1);
+  await ok('POST', `/posts/${p.id}/share`, { token: u.token }); assert.equal((await ok('POST', `/posts/${p.id}/share`, { token: u.token })).shares, 1);
+  await ok('POST', `/posts/${p.id}/comments`, { token: u.token, body: { text: '<b>hi</b>' } });
+  const [c] = await ok('GET', `/posts/${p.id}/comments`, { token: w.token });
+  assert.equal((await call('DELETE', '/comments/' + c.id, { token: w.token })).status, 403);
+  assert.equal((await ok('GET', '/posts', { token: w.token }))[0].comments, 1);
+  await ok('DELETE', '/admin/posts/' + p.id, { token });
+  assert.equal((await ctx.db.all('PostComments')).length, 0);
+  // ເນື້ອຫາອື່ນໆ
+  await ok('POST', '/admin/about', { token, body: { title: 'A', content: 'B' } });
+  await ok('POST', '/admin/contacts', { token, body: { title: 'C' } });
+  let a = await ok('GET', '/about');
+  await ok('POST', `/admin/contacts/${a.contacts[0].id}/items`, { token, body: { text: 't', phone: '021', url: 'https://x.la' } });
+  assert.equal((await call('POST', `/admin/contacts/${a.contacts[0].id}/items`, { token, body: { text: 't', url: 'javascript:1' } })).status, 400);
+  a = await ok('GET', '/about'); assert.equal(a.contacts[0].items[0].url, 'https://x.la/');
+  assert.equal((await ok('PUT', '/admin/settings', { token, body: { FooterText: 'ໃໝ່' } })).FooterText, 'ໃໝ່');
+  assert.equal((await call('PUT', '/admin/settings', { token, body: { Hacked: '1' } })).status, 400);
+  assert.ok((await ok('GET', '/admin/audit', { token })).length > 3);
+  assert.ok((await ok('GET', '/admin/overview', { token })).members.total > 3);
+});
+test('ຜູ້ດູແລ: ລະງັບ, ຕັ້ງລະຫັດໃໝ່, ສົ່ງອອກ, ລຶບ', async () => {
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } });
+  const u = await signup('target', 'Helper');
+  await ok('PATCH', '/admin/members/' + u.user.id, { token, body: { status: 'Suspended' } });
+  assert.equal((await call('GET', '/me', { token: u.token })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { body: { username: 'target', password: 'password9' } })).status, 403);
+  await ok('PATCH', '/admin/members/' + u.user.id, { token, body: { status: 'Active' } });
+  const { password } = await ok('POST', `/admin/members/${u.user.id}/password`, { token });
+  assert.equal((await call('GET', '/me', { token: u.token })).status, 401);
+  const again = await ok('POST', '/auth/login', { body: { username: 'target', password } });
+  await ctx.db.update('Users', u.user.id, { FullName: '=HYPERLINK("x")' });
+  const csv = await ok('GET', '/admin/export/members', { token });
+  assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`)); assert.ok(!/s2\$/.test(csv));
+  assert.ok(!JSON.stringify(await ok('GET', '/admin/members', { token })).includes('s2$'));
+  const ch = await ok('POST', '/me/password', { token: again.token, body: { current: password, next: 'brandnew99' } });
+  assert.equal((await call('GET', '/me', { token: again.token })).status, 401);
+  assert.equal((await call('POST', '/me/delete', { token: ch.token, body: { password: 'bad' } })).status, 400);
+  await ok('POST', '/me/delete', { token: ch.token, body: { password: 'brandnew99' } });
+  assert.equal((await call('GET', '/me', { token: ch.token })).status, 401);
+  assert.equal(fs.docs.get('/Users/' + String(u.user.id).padStart(10, '0')).fields.Phone.stringValue, '');
+  assert.ok((await signup('nextone', 'Helper')).user.id > u.user.id);
+});
+test('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອຖືກລັອກ', async () => {
+  for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { body: { username: 'vol1', password: 'x' } });
+  assert.equal((await call('POST', '/auth/login', { body: { username: 'vol1', password: 'password9' } })).status, 429);
+});
+test('ອັບເດດທັນທີ (SSE)', async () => {
+  const h = await signup('live1', 'Helper'), v = await signup('live2', 'Volunteer');
+  const res = await fetch(base + '/api/events', { headers: { authorization: 'Bearer ' + v.token } });
+  const rd = res.body.getReader(), dec = new TextDecoder(); let got = '';
+  await ok('POST', '/requests', { token: h.token, body: newReq({ topic: 'ດ່ວນ' }) });
+  while (!got.includes('ດ່ວນ')) got += dec.decode((await rd.read()).value, { stream: true });
+  assert.match(got, /"sound":true/); await rd.cancel();
+});
+test('ອ່ານ Firestore ໜ້ອຍ: ໃຊ້ cache', async () => {
+  const v = await signup('cachey', 'Volunteer'); await ok('GET', '/requests/pending', { token: v.token });
+  const n = fs.calls.runQuery; for (let i = 0; i < 20; i++) await ok('GET', '/requests/pending', { token: v.token });
+  assert.equal(fs.calls.runQuery, n);
+});
+test('ຍ້າຍໄຟລ໌ຈາກ Google Drive', async () => {
+  await ctx.db.update('Users', 1, { PhotoURL: 'https://drive.google.com/uc?id=1AbCdEfGhIjKlMn' });
+  await ctx.db.update('Users', 2, { PhotoURL: 'https://drive.google.com/uc?id=broken0000000' });
+  const r = await ctx.content.migrateDrive(async (u) => (u.includes('1AbC') ? new Response(PNG) : new Response('<html>', { status: 200 })));
+  assert.equal(r.moved, 1); assert.equal(r.failed.length, 1); assert.match((await ctx.db.find('Users', 1)).PhotoURL, /^\/files\//);
+});
+test('Web Push: ສົ່ງແບບເຂົ້າລະຫັດ, ລຶບອຸປະກອນທີ່ໝົດອາຍຸ, ກັນ SSRF', async () => {
+  const { createPush, vapidFrom } = await import('../src/lib/push.js');
+  const e = crypto.createECDH('prime256v1'); e.generateKeys();
+  const keys = { p256dh: e.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') };
+  const wp = await import('web-push'); let detail;
+  const push = createPush({ ...ctx, auth: null, sendWeb: async (s, p, o) => { detail = wp.generateRequestDetails(s, p, o); throw Object.assign(new Error('gone'), { statusCode: 410 }); } });
+  assert.deepEqual(vapidFrom('a'), vapidFrom('a'));
+  const me = await ctx.db.find('Users', 1);
+  await assert.rejects(push.register(me, { subscription: { endpoint: 'https://169.254.169.254/x', keys } }));
+  await push.register(me, { subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys } });
+  assert.equal(JSON.parse((await ctx.db.find('Users', 1)).WebPush).length, 1);
+  await push.toUser(1, { title: 't', body: 'b', path: '#/', type: 'x' });
+  assert.match(detail.headers.Authorization, /vapid t=/);
+  assert.equal((await ctx.db.find('Users', 1)).WebPush, '[]');
+});
+test('ເບີໂທ ແລະ ລິ້ງ', () => {
+  for (const x of ['020 5555 1234', '2055551234', '+856 20 5555 1234', '00856 2055551234', '8562055551234']) assert.equal(intlPhone(x), '8562055551234');
+  assert.equal(httpUrl('javascript:alert(1)'), ''); assert.equal(imageUrl('https://drive.google.com/uc?id=1234567890abc').includes('thumbnail'), true); assert.equal(imageUrl('javascript:1'), '');
+});

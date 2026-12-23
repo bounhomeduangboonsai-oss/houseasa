@@ -1,0 +1,372 @@
+import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage } from './lib.js';
+import { enablePush, disablePush, pushState, isNative } from './push.js';
+
+const root = $('#root');
+const S = { token: store.get('houseasa_token'), me: null, config: null, installer: null };
+const api = createApi({ base: '/api', getToken: () => S.token, onExpired: (e) => { signOut(); toast(e.message, { kind: 'error' }); } });
+const volunteer = () => S.me?.userType === 'Volunteer';
+
+// ---------- ສ່ວນປະກອບສະເພາະຂອງແອັບ ----------
+/** ເສັ້ນຝ້າຍ: ຜູກຕົ້ນທາງກັບປາຍທາງ */
+const mapLink = (p) => p.url && html` <a class="map" href="${p.url}" target="_blank" rel="noopener noreferrer">${icon('map')}ແຜນທີ່<span class="sr"> ຂອງ ${p.name}</span></a>`;
+const route = (r, links = false) => html`<ul class="route"><li><span class="sr">ຕົ້ນທາງ: </span>${r.origin.name}${links && mapLink(r.origin)}</li><li><span class="sr">ປາຍທາງ: </span>${r.dest.name}${links && mapLink(r.dest)}</li></ul>`;
+const STEPS = ['ສົ່ງຄຳຂໍ', 'ມີຄົນຮັບ', 'ສຳເລັດ'];
+const progress = (r) => {
+  if (r.status === 'cancelled') return html`<p class="cancelled">${icon('ban')}ຄຳຂໍນີ້ຖືກຍົກເລີກແລ້ວ</p>`;
+  const at = { pending: 0, accepted: 1, completed: 2 }[r.status];
+  return html`<ol class="steps" aria-label="ຄວາມຄືບໜ້າ">${STEPS.map((s, i) => html`<li class="${i <= at ? 'done' : ''}"${i === at && html` aria-current="step"`}>${s}</li>`)}</ol>`;
+};
+const when = (r) => `${dayText(r.date)} ${r.time}`;
+const card = (r, who) => html`<li><a class="card req ${r.status}" id="r-${r.id}" href="#/request/${r.id}">
+  <span class="req-top"><strong>${r.topic}</strong>${who !== 'none' && badge(r.status)}</span>
+  ${route(r)}
+  <span class="req-foot"><span>${icon('clock')}${when(r)}</span>${who === 'none' ? html`<span class="soft">${ago(r.updatedAt)}</span>` : html`<span class="soft">${who === 'requester' ? (r.volunteer ? r.volunteer.name : 'ຍັງບໍ່ມີອາສາສະໝັກ') : r.requester.name}</span>`}</span></a></li>`;
+const rateCard = (r) => html`<li><a class="card due" id="d-${r.id}" href="#/rate/${r.id}">${icon('star')}<span><strong>ໃຫ້ຄະແນນ ${r.other.name}</strong><span class="soft">${r.topic}</span></span>${icon('next')}</a></li>`;
+const postCard = (p) => html`<li><article class="card post">${p.imageUrl && html`<img class="cover" src="${p.imageUrl}" alt="" loading="lazy">`}
+  <h2><a id="p-${p.id}" href="#/post/${p.id}">${p.title}</a></h2><p class="soft">${ago(p.createdAt)}</p>
+  <p class="excerpt">${p.content.slice(0, 180)}${p.content.length > 180 && '…'}</p>${postBar(p)}</article></li>`;
+const postBar = (p) => html`<div class="bar"><button type="button" class="quiet ${p.liked ? 'on' : ''}" id="like-${p.id}" data-do="like" data-id="${p.id}" aria-pressed="${String(p.liked)}">${icon('heart', p.liked ? 'fill' : '')}ໄລ ${p.likes}</button>
+  <a class="quiet" href="#/post/${p.id}">${icon('chat')}ຄຳຄິດເຫັນ ${p.comments}</a>
+  <button type="button" class="quiet" id="share-${p.id}" data-do="share" data-id="${p.id}">${icon('share')}ແຊ ${p.shares}</button></div>`;
+const back = (to, label) => html`<a class="back" href="${to}">${icon('back')}${label}</a>`;
+const Cord = html`<svg class="tie" viewBox="0 0 320 120" aria-hidden="true"><path class="cord-b" d="M52 46C100 116 220 116 268 46"/><path class="cord-t" d="M52 46C100 116 220 116 268 46"/><circle class="a" cx="52" cy="40" r="30"/><circle class="b" cx="268" cy="40" r="30"/><path class="w" d="M52 26a9 9 0 1 1 0 18 9 9 0 0 1 0-18m-17 33c2-9 9-12 17-12s15 3 17 12M268 26a9 9 0 1 1 0 18 9 9 0 0 1 0-18m-17 33c2-9 9-12 17-12s15 3 17 12"/><path class="h" d="M160 114c-14-10-23-18-23-29a11.500 11.500 0 0 1 23-5 11.500 11.500 0 0 1 23 5c0 11-9 19-23 29z"/></svg>`;
+
+// ---------- ໜ້າຕ່າງໆ: ຄືນ {title, body, live, after} ----------
+const guest = {
+  async login() {
+    return { title: 'ເຂົ້າສູ່ລະບົບ', body: html`<form class="stack" data-form="login"><h1 tabindex="-1">ເຂົ້າສູ່ລະບົບ</h1>
+      ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none' })}${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'current-password' })}
+      <p class="form-error" role="alert"></p><button class="btn primary big">ເຂົ້າສູ່ລະບົບ</button>
+      <p class="center">ຍັງບໍ່ມີບັນຊີ? <a href="#/register">ສະໝັກສະມາຊິກ</a></p>
+      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form><div id="help"></div>`,
+    after: () => showContacts($('#help')) };
+  },
+  async register() {
+    return { title: 'ສະໝັກສະມາຊິກ', body: html`<form class="stack" data-form="register">${back('#/login', 'ເຂົ້າສູ່ລະບົບ')}<h1 tabindex="-1">ສະໝັກສະມາຊິກ</h1>
+      <fieldset class="field"><legend>ທ່ານຕ້ອງການ</legend><div class="roles">
+        <label class="role help"><input type="radio" name="userType" value="Helper" required>${icon('hand')}<span><strong>ຂໍຄວາມຊ່ວຍເຫຼືອ</strong>ສົ່ງຄຳຂໍ ແລ້ວມີອາສາສະໝັກມາຊ່ວຍ</span></label>
+        <label class="role vol"><input type="radio" name="userType" value="Volunteer">${icon('heart')}<span><strong>ເປັນອາສາສະໝັກ</strong>ເບິ່ງຄຳຂໍ ແລະ ຮັບຊ່ວຍເຫຼືອ</span></label></div></fieldset>
+      ${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { autocomplete: 'name', maxlength: 100 })}
+      ${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, inputmode: 'numeric' })}${choice('gender', 'ເພດ', GENDERS)}
+      ${field('phone', 'ເບີໂທ', { type: 'tel', autocomplete: 'tel', hint: 'ຕົວຢ່າງ 020 5555 1234' })}${field('whatsapp', 'ເບີ WhatsApp', { type: 'tel', required: false, hint: 'ປ້ອນສະເພາະຖ້າຕ່າງຈາກເບີໂທ' })}
+      ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none', minlength: 3, maxlength: 40, hint: 'ຢ່າງໜ້ອຍ 3 ຕົວ ບໍ່ມີຍະຫວ່າງ' })}
+      ${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'new-password', minlength: 8, hint: 'ຢ່າງໜ້ອຍ 8 ຕົວອັກສອນ' })}
+      <details class="policy"><summary>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</summary><p>${S.config.settings.PrivacyPolicy}</p></details>
+      <label class="tick"><input type="checkbox" name="acceptPolicy" required><span>ຂ້ອຍຍອມຮັບນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</span></label>
+      <p class="form-error" role="alert"></p><button class="btn primary big">ສະໝັກສະມາຊິກ</button></form>` };
+  }
+};
+
+const views = {
+  async home() {
+    const vol = volunteer();
+    const [active, due, posts, pending] = await Promise.all([api('GET', '/requests/active'), api('GET', '/requests/to-rate'), api('GET', '/posts'), vol ? api('GET', '/requests/pending') : []]);
+    const push = await pushState().catch(() => 'unsupported');
+    const act = html`<section aria-labelledby="h-act"><h2 id="h-act">${vol ? 'ວຽກທີ່ທ່ານຮັບໄວ້' : 'ຄຳຂໍຂອງທ່ານ'}</h2><ul class="list">${active.slice(0, 5).map((r) => card(r, vol ? 'volunteer' : 'requester'))}</ul></section>`;
+    return { title: 'ໜ້າຫຼັກ', live: ['requests', 'mine', 'posts'], body: html`
+      <header class="hero"><h1 tabindex="-1">ສະບາຍດີ, ${S.me.fullName}</h1><p>${S.config.settings.TaglineText}</p></header>
+      ${!vol && html`<a class="ask" href="#/new">${icon('hand')}<span><strong>ຂໍຄວາມຊ່ວຍເຫຼືອ</strong>ບອກວ່າຕ້ອງການຫຍັງ, ໄປໃສ, ເວລາໃດ</span>${icon('next')}</a>`}
+      ${due.length > 0 && html`<section aria-labelledby="h-due"><h2 id="h-due">ລໍຖ້າທ່ານໃຫ້ຄະແນນ</h2><ul class="list">${due.slice(0, 3).map(rateCard)}</ul></section>`}
+      ${push === 'off' && !isNative() && html`<div class="nudge">${icon('bell')}<p>${vol ? 'ຮັບແຈ້ງເຕືອນທັນທີເມື່ອມີຄົນຕ້ອງການຄວາມຊ່ວຍເຫຼືອ' : 'ຮັບແຈ້ງເຕືອນເມື່ອມີອາສາສະໝັກຮັບຄຳຂໍຂອງທ່ານ'}</p><button type="button" class="btn small" data-do="push-on">ເປີດແຈ້ງເຕືອນ</button></div>`}
+      ${active.length > 0 && act}
+      ${vol && html`<section aria-labelledby="h-pen"><h2 id="h-pen">ຄົນທີ່ລໍຖ້າຄວາມຊ່ວຍເຫຼືອ${pending.length > 0 && html` <span class="count">${pending.length}</span>`}</h2>
+        ${pending.length ? html`<ul class="list">${pending.slice(0, 5).map((r) => card(r, 'none'))}</ul>${pending.length > 5 && html`<a class="btn plain" href="#/requests">ເບິ່ງທັງໝົດ ${pending.length} ຄຳຂໍ</a>`}` : html`<p class="quietbox">ຕອນນີ້ບໍ່ມີຄຳຂໍລໍຖ້າ. ເມື່ອມີຄຳຂໍໃໝ່ ມັນຈະຂຶ້ນຢູ່ນີ້ທັນທີ.</p>`}</section>`}
+      ${posts[0] && html`<section aria-labelledby="h-news"><h2 id="h-news">ຂ່າວຫຼ້າສຸດ</h2><ul class="list">${postCard(posts[0])}</ul></section>`}` , data: { posts } };
+  },
+  async requests(tab) {
+    const vol = volunteer(), tabs = vol ? [['', 'ລໍຖ້າ'], ['active', 'ທີ່ຂ້ອຍຮັບ'], ['history', 'ປະຫວັດ']] : [['', 'ກຳລັງດຳເນີນ'], ['history', 'ປະຫວັດ']];
+    if (!tabs.some(([t]) => t === (tab || ''))) tab = '';
+    const kind = tab === 'history' ? 'history' : vol && !tab ? 'pending' : 'active', list = await api('GET', '/requests/' + kind);
+    const none = { pending: ['check', 'ບໍ່ມີຄຳຂໍລໍຖ້າ', 'ເມື່ອມີຄົນຕ້ອງການຄວາມຊ່ວຍເຫຼືອ ຄຳຂໍຈະຂຶ້ນຢູ່ນີ້ທັນທີ.'], active: vol ? ['hand', 'ທ່ານຍັງບໍ່ໄດ້ຮັບວຽກ', 'ເລືອກຄຳຂໍໃນແຖບ “ລໍຖ້າ” ເພື່ອເລີ່ມຊ່ວຍເຫຼືອ.'] : ['hand', 'ຍັງບໍ່ມີຄຳຂໍ', 'ສົ່ງຄຳຂໍ ແລ້ວອາສາສະໝັກຈະຕິດຕໍ່ຫາທ່ານ.'], history: ['log', 'ຍັງບໍ່ມີປະຫວັດ', 'ຄຳຂໍທີ່ສຳເລັດ ຫຼື ຍົກເລີກແລ້ວ ຈະຢູ່ນີ້.'] }[kind];
+    const given = (h) => (h.given || h.received) && html`<dl class="given">${h.received && html`<div><dt>ທ່ານໄດ້ຮັບ</dt><dd>${stars({ count: 1, average: h.received.stars })}${h.received.comment && html` “${h.received.comment}”`}</dd></div>`}${h.given && html`<div><dt>ທ່ານໃຫ້</dt><dd>${stars({ count: 1, average: h.given.stars })}</dd></div>`}</dl>`;
+    return { title: vol ? 'ວຽກຊ່ວຍເຫຼືອ' : 'ຄຳຂໍຂອງຂ້ອຍ', live: ['requests', 'mine'], body: html`<div class="head"><h1 tabindex="-1">${vol ? 'ວຽກຊ່ວຍເຫຼືອ' : 'ຄຳຂໍຂອງຂ້ອຍ'}</h1>${!vol && html`<a class="btn primary small" href="#/new">${icon('plus')}ສົ່ງຄຳຂໍ</a>`}</div>
+      <nav class="tabs" aria-label="ປະເພດລາຍການ">${tabs.map(([t, l]) => html`<a href="#/requests${t && '/' + t}" id="tab-${t || 'first'}"${t === (tab || '') && html` aria-current="page"`}>${l}</a>`)}</nav>
+      ${list.length ? html`<ul class="list">${list.map((r) => (kind === 'history' ? html`${card(r, r.role)}${given(r)}` : card(r, kind === 'pending' ? 'none' : vol ? 'volunteer' : 'requester')))}</ul>` : empty(...none, kind === 'active' && !vol && html`<a class="btn primary" href="#/new">ສົ່ງຄຳຂໍ</a>`)}` };
+  },
+  async request(id) {
+    const r = await api('GET', '/requests/' + id), other = r.role === 'requester' ? r.volunteer : r.requester;
+    const live = r.status === 'pending' || r.status === 'accepted';
+    return { title: r.topic, live: ['requests', 'mine'], body: html`${back('#/requests', 'ກັບຄືນ')}<h1 tabindex="-1">${r.topic}</h1>
+      ${progress(r)}
+      <dl class="facts"><div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${when(r)}</dd></div></dl>
+      ${route(r, true)}
+      <h2>ລາຍລະອຽດ</h2><p class="pre">${linkify(r.details)}</p>
+      <h2>${r.role === 'requester' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍ'}</h2>
+      ${other ? html`<div class="person">${avatar(other.photoUrl)}<div><strong>${other.name}</strong>${r.role !== 'requester' && html`<span class="soft">ອາຍຸ ${r.age} ປີ, ${r.gender}</span>`}${stars(other.rating)}</div></div>` : html`<p class="quietbox">ກຳລັງລໍຖ້າອາສາສະໝັກ. ທ່ານຈະໄດ້ຮັບແຈ້ງເຕືອນເມື່ອມີຄົນຮັບ.</p>`}
+      ${live && other && html`<div id="contact" class="contact"></div>`}
+      <div class="actions sticky">
+        ${r.role === 'viewer' && html`<button type="button" class="btn primary big" data-do="accept" data-id="${r.id}">${icon('hand')}ຮັບຊ່ວຍເຫຼືອ</button>`}
+        ${r.role === 'volunteer' && r.status === 'accepted' && html`<button type="button" class="btn primary big" data-do="complete" data-id="${r.id}">${icon('check')}ສຳເລັດວຽກ</button><button type="button" class="btn plain" data-do="release" data-id="${r.id}">${icon('undo')}ຄືນຄຳຂໍໃຫ້ຄົນອື່ນຮັບ</button>`}
+        ${r.role === 'requester' && live && html`<button type="button" class="btn plain red" data-do="cancel" data-id="${r.id}">${icon('ban')}ຍົກເລີກຄຳຂໍ</button>`}
+        ${r.canRate && html`<a class="btn primary big" href="#/rate/${r.id}">${icon('star')}ໃຫ້ຄະແນນ ${other.name}</a>`}
+      </div>`,
+    after: async () => {
+      const box = $('#contact'); if (!box) return;
+      const c = await api('GET', `/requests/${id}/contact`).catch(() => null);
+      if (c && box.isConnected) box.innerHTML = html`<a class="btn" id="tel" href="tel:${c.tel}">${icon('phone')}ໂທ ${c.phone}</a><a class="btn" id="wa" href="https://wa.me/${c.whatsapp}" target="_blank" rel="noopener noreferrer">${icon('chat')}WhatsApp</a>`;
+    } };
+  },
+  async new() {
+    const m = S.me, topics = ['ຂໍລົດຮັບສົ່ງ', 'ພາໄປໂຮງໝໍ', 'ພາໄປຕະຫຼາດ', 'ຊ່ວຍຍົກເຄື່ອງ', 'ຊ່ວຍອ່ານເອກະສານ', 'ພາຍ່າງ / ນຳທາງ'];
+    const place = (k, l) => html`<fieldset class="place"><legend>${l}</legend>${field(k + 'Name', 'ຊື່ສະຖານທີ່', { maxlength: 200 })}${field(k + 'Url', 'ລິ້ງແຜນທີ່', { type: 'url', required: false, placeholder: 'https://maps.app.goo.gl/…' })}
+      <button type="button" class="btn small" data-do="locate" data-for="f-${k}Url">${icon('locate')}ໃຊ້ຕຳແໜ່ງປັດຈຸບັນ</button></fieldset>`;
+    return { title: 'ຂໍຄວາມຊ່ວຍເຫຼືອ', body: html`${back('#/', 'ໜ້າຫຼັກ')}<h1 tabindex="-1">ຂໍຄວາມຊ່ວຍເຫຼືອ</h1><form class="stack" data-form="request">
+      <div>${field('topic', 'ຕ້ອງການໃຫ້ຊ່ວຍຫຍັງ', { maxlength: 120 })}<div class="chips" role="group" aria-label="ຫົວຂໍ້ທີ່ໃຊ້ເລື້ອຍ">${topics.map((t) => html`<button type="button" data-do="topic">${t}</button>`)}</div></div>
+      ${field('details', 'ລາຍລະອຽດ', { type: 'textarea', rows: 4, maxlength: 1500, hint: 'ບອກສິ່ງທີ່ອາສາສະໝັກຄວນຮູ້ ເຊັ່ນ ໃຊ້ລໍ້ເລື່ອນ, ເບິ່ງບໍ່ເຫັນ, ມີເຄື່ອງໜັກ' })}
+      <div class="pair">${field('date', 'ວັນທີ', { type: 'date', min: laoToday(), value: laoToday() })}${field('time', 'ເວລາ', { type: 'time' })}</div>
+      ${place('origin', 'ຕົ້ນທາງ')}${place('dest', 'ປາຍທາງ')}
+      <details class="policy"><summary>ຜູ້ທີ່ຕ້ອງການຄວາມຊ່ວຍເຫຼືອ: ${m.fullName}, ${m.age} ປີ</summary><p>ແກ້ໄຂໄດ້ ຖ້າທ່ານຂໍແທນຄົນອື່ນ.</p>${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { value: m.fullName, maxlength: 100 })}${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, value: m.age })}${choice('gender', 'ເພດ', GENDERS, m.gender)}</details>
+      <p class="hint">ອາສາສະໝັກຈະເຫັນຊື່, ອາຍຸ ແລະ ເບີໂທຂອງທ່ານ ເພື່ອຕິດຕໍ່ຫາ.</p>
+      <p class="form-error" role="alert"></p><button class="btn orange big">ສົ່ງຄຳຂໍ</button></form>` };
+  },
+  async rate(id) {
+    const r = await api('GET', '/requests/' + id); if (!r.canRate) { go('#/request/' + id); return null; }
+    const o = r.role === 'requester' ? r.volunteer : r.requester;
+    return { title: 'ໃຫ້ຄະແນນ', body: html`${back('#/request/' + id, 'ກັບຄືນ')}<h1 tabindex="-1">ໃຫ້ຄະແນນ ${o.name}</h1><p class="soft">${r.topic}</p>
+      <form class="stack" data-form="rate" data-id="${id}"><fieldset class="starpick"><legend>ການຊ່ວຍເຫຼືອຄັ້ງນີ້ເປັນແນວໃດ</legend><div>${[1, 2, 3, 4, 5].map((n) => html`<label><input type="radio" name="stars" value="${n}" required>${icon('star', 'fill')}<span class="sr">${n} ດາວ</span></label>`)}</div></fieldset>
+      ${field('comment', 'ຄຳຄິດເຫັນ', { type: 'textarea', required: false, maxlength: 500, rows: 3 })}<p class="form-error" role="alert"></p><button class="btn primary big">ສົ່ງຄະແນນ</button></form>` };
+  },
+  async news() {
+    const posts = await api('GET', '/posts');
+    return { title: 'ຂ່າວ', live: ['posts', 'comments'], data: { posts }, body: html`<h1 tabindex="-1">ຂ່າວປະຊາສຳພັນ</h1>${posts.length ? html`<ul class="list">${posts.map(postCard)}</ul>` : empty('news', 'ຍັງບໍ່ມີຂ່າວ', 'ຂ່າວຈາກໂຄງການຈະຂຶ້ນຢູ່ນີ້.')}` };
+  },
+  async post(id) {
+    const [posts, list] = await Promise.all([api('GET', '/posts'), api('GET', `/posts/${id}/comments`)]), p = posts.find((x) => String(x.id) === String(id));
+    return { title: p.title, data: { posts }, comments: id, body: html`${back('#/news', 'ຂ່າວທັງໝົດ')}<article class="post full">${p.imageUrl && html`<img class="cover" src="${p.imageUrl}" alt="">`}
+      <h1 tabindex="-1">${p.title}</h1><p class="soft">${ago(p.createdAt)}</p><div class="pre">${linkify(p.content)}</div>${postBar(p)}</article>
+      <section aria-labelledby="h-cm"><h2 id="h-cm">ຄຳຄິດເຫັນ</h2><div id="comments">${commentList(list)}</div>
+      <form class="stack" data-form="comment" data-id="${id}">${field('text', 'ຂຽນຄຳຄິດເຫັນ', { type: 'textarea', rows: 2, maxlength: 500 })}<p class="form-error" role="alert"></p><button class="btn primary">ສົ່ງຄຳຄິດເຫັນ</button></form></section>` };
+  },
+  async me() {
+    S.me = await api('GET', '/me');
+    const m = S.me, push = await pushState().catch(() => 'unsupported');
+    const say = { on: 'ເປີດຢູ່', off: 'ປິດຢູ່', denied: 'ຖືກປິດໃນການຕັ້ງຄ່າຂອງ browser', unsupported: 'browser ນີ້ບໍ່ຮອງຮັບ' }[push];
+    const row = (href, ic, l) => html`<li><a href="${href}">${icon(ic)}<span>${l}</span>${icon('next')}</a></li>`;
+    return { title: 'ຂ້ອຍ', body: html`<div class="profile">${avatar(m.photoUrl, 'xl')}<div><h1 tabindex="-1">${m.fullName}</h1><p>${volunteer() ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'}</p></div></div>
+      <dl class="facts two"><div><dt>ຄະແນນ</dt><dd>${stars(m.rating)}</dd></div><div><dt>${volunteer() ? 'ຊ່ວຍສຳເລັດ' : 'ໄດ້ຮັບການຊ່ວຍ'}</dt><dd>${m.helpCount} ຄັ້ງ</dd></div></dl>
+      <ul class="menu"><li><div class="menu-row">${icon('bell')}<span>ແຈ້ງເຕືອນ<span class="soft">${say}</span></span>${push === 'off' && html`<button type="button" class="btn small" data-do="push-on">ເປີດ</button>`}${push === 'on' && !isNative() && html`<button type="button" class="btn small" data-do="push-off">ປິດ</button>`}${push === 'on' && isNative() && html`<button type="button" class="btn small" data-do="push-settings">ຕັ້ງຄ່າ</button>`}</div></li>
+        ${S.installer && html`<li><button type="button" data-do="install">${icon('download')}<span>ຕິດຕັ້ງແອັບໃນໜ້າຈໍຫຼັກ</span></button></li>`}
+        ${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}
+        <li><button type="button" data-do="logout">${icon('logout')}<span>ອອກຈາກລະບົບ</span></button></li></ul>
+      <p class="center"><a class="soft" href="#/delete">ລຶບບັນຊີຂອງຂ້ອຍ</a></p><p class="center soft">${S.config.settings.FooterText}</p>` };
+  },
+  async edit() {
+    const m = S.me;
+    return { title: 'ແກ້ໄຂໂປຣໄຟລ໌', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ແກ້ໄຂໂປຣໄຟລ໌</h1><form class="stack" data-form="edit">
+      <div class="photo"><span id="pic">${avatar(m.photoUrl, 'xl')}</span><div><label class="btn small" for="photo">${icon('camera')}ເລືອກຮູບ</label><input class="sr" type="file" id="photo" accept="image/*">${m.photoUrl && html`<button type="button" class="btn small plain red" data-do="no-photo">ລຶບຮູບ</button>`}</div></div>
+      ${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { value: m.fullName, maxlength: 100 })}${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, value: m.age })}${choice('gender', 'ເພດ', GENDERS, m.gender)}
+      ${field('phone', 'ເບີໂທ', { type: 'tel', value: m.phone })}${field('whatsapp', 'ເບີ WhatsApp', { type: 'tel', value: m.whatsapp, required: false })}
+      <p class="form-error" role="alert"></p><button class="btn primary big">ບັນທຶກ</button></form>` };
+  },
+  async password() {
+    return { title: 'ປ່ຽນລະຫັດຜ່ານ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ປ່ຽນລະຫັດຜ່ານ</h1><p class="soft">ອຸປະກອນອື່ນທີ່ເຂົ້າລະບົບໄວ້ ຈະຕ້ອງເຂົ້າໃໝ່.</p><form class="stack" data-form="password"><input type="hidden" name="u" autocomplete="username" value="${S.me.username}">
+      ${field('current', 'ລະຫັດຜ່ານປັດຈຸບັນ', { type: 'password', autocomplete: 'current-password' })}${field('next', 'ລະຫັດຜ່ານໃໝ່', { type: 'password', autocomplete: 'new-password', minlength: 8, hint: 'ຢ່າງໜ້ອຍ 8 ຕົວອັກສອນ' })}
+      <p class="form-error" role="alert"></p><button class="btn primary big">ປ່ຽນລະຫັດຜ່ານ</button></form>` };
+  },
+  async delete() {
+    return { title: 'ລຶບບັນຊີ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ລຶບບັນຊີຂອງຂ້ອຍ</h1><p>ຊື່, ເບີໂທ, ຮູບ, ຄຳຂໍ ແລະ ຄຳຄິດເຫັນຂອງທ່ານຈະຖືກລຶບຖາວອນ. ກູ້ຄືນບໍ່ໄດ້.</p><form class="stack" data-form="delete">${field('password', 'ປ້ອນລະຫັດຜ່ານເພື່ອຢືນຢັນ', { type: 'password', autocomplete: 'current-password' })}
+      <p class="form-error" role="alert"></p><button class="btn danger big">ລຶບບັນຊີຖາວອນ</button></form>` };
+  },
+  async about() {
+    const a = await api('GET', '/about'), s = S.config.settings, n = S.config.stats;
+    return { title: 'ກ່ຽວກັບໂຄງການ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ກ່ຽວກັບໂຄງການ</h1><p class="lead">${s.WelcomeMessage}</p>
+      <p>ຕອນນີ້ມີອາສາສະໝັກ ${n.volunteers} ຄົນ ແລະ ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ ${n.helpers} ຄົນ. ຊ່ວຍເຫຼືອສຳເລັດແລ້ວ ${n.helped} ຄັ້ງ.</p>
+      ${a.topics.map((t) => html`<h2>${t.title}</h2><p class="pre">${linkify(t.content)}</p>`)}${contacts(a.contacts)}<h2>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</h2><p class="pre">${s.PrivacyPolicy}</p>
+      <p class="center"><a class="soft" href="/admin">ສຳລັບຜູ້ດູແລລະບົບ</a></p>` };
+  }
+};
+const contacts = (list) => list.map((c) => html`<h2>${c.title}</h2><ul class="menu">${c.items.map((i) => html`<li><div class="menu-row"><span>${i.text || i.phone || i.url}${i.text && i.phone && html`<span class="soft">${i.phone}</span>`}</span>${i.phone && html`<a class="btn small" href="tel:${i.phone.replace(/[^\d+]/g, '')}">${icon('phone')}ໂທ<span class="sr"> ${i.phone}</span></a>`}${i.url && html`<a class="btn small" href="${i.url}" target="_blank" rel="noopener noreferrer">${icon('link')}ເປີດ</a>`}</div></li>`)}</ul>`);
+async function showContacts(el) { const a = await api('GET', '/about', undefined, { quiet: true }).catch(() => null); if (a && el?.isConnected) el.innerHTML = html`${contacts(a.contacts)}`; }
+const commentList = (list) => (list.length ? html`<ul class="comments">${list.map((c) => html`<li>${avatar(c.photoUrl)}<div><p><strong>${c.name}</strong> <span class="soft">${ago(c.createdAt)}</span></p><p class="pre">${c.text}</p>${c.mine && html`<button type="button" class="textbtn red" data-do="del-comment" data-id="${c.id}">ລຶບ</button>`}</div></li>`)}</ul>` : html`<p class="quietbox">ຍັງບໍ່ມີຄຳຄິດເຫັນ. ຂຽນເປັນຄົນທຳອິດໄດ້ເລີຍ.</p>`);
+
+// ---------- ນຳທາງ ----------
+let page = null, seq = 0;
+const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
+const parse = () => { const [n = '', arg] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return [n || 'home', arg]; };
+const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'password', 'delete', 'about']]];
+const logo = (cls = '') => html`<img class="logo ${cls}" src="${S.config?.settings.LogoURL || '/icons/icon.svg'}" alt="">`;
+
+function shell() {
+  const mode = S.me ? 'member' : 'guest';
+  if (root.dataset.mode !== mode) {
+    root.dataset.mode = mode;
+    root.innerHTML = S.me ? html`<div class="app"><nav class="nav" aria-label="ເມນູຫຼັກ"><a class="brand" href="#/">${logo()}<span>ເຮົາອາສາ</span></a><div id="nav"></div></nav><main id="main"></main></div>`
+      : html`<div class="auth"><div class="auth-side">${logo('big')}<p class="wordmark">ເຮົາອາສາ</p>${Cord}<p class="welcome">${S.config.settings.WelcomeTitle}</p><p>${S.config.settings.TaglineText}</p></div><main id="main"></main></div>`;
+  }
+}
+function paintNav(name) {
+  const el = $('#nav'); if (!el) return;
+  el.innerHTML = html`${NAV().map(([h, i, l, names]) => html`<a href="${h}"${names.includes(name) && html` aria-current="page"`}>${icon(i)}<span>${l}</span></a>`)}`;
+}
+const problem = (e) => ({ title: 'ເປີດໜ້ານີ້ບໍ່ໄດ້', body: html`<h1 tabindex="-1" class="sr">ເປີດໜ້ານີ້ບໍ່ໄດ້</h1>${empty('info', e.message, '', e.status === 403 || e.status === 404 ? html`<a class="btn" href="#/">ໄປໜ້າຫຼັກ</a>` : html`<button type="button" class="btn" data-do="retry">ລອງໃໝ່</button>`)}` });
+
+/** refresh = ໂຫຼດຂໍ້ມູນໜ້າເກົ່າຄືນ ໂດຍບໍ່ເລື່ອນຈໍ ແລະ ບໍ່ຍ້າຍ focus */
+async function render({ refresh = false } = {}) {
+  const my = ++seq; let [name, arg] = parse();
+  const set = S.me ? views : guest;
+  if (!Object.hasOwn(set, name)) { if (!S.me) { if (name !== 'home') S.next = location.hash; name = 'login'; } else name = 'home'; }
+  shell();
+  const main = $('#main'), wait = refresh ? 0 : setTimeout(() => { if (my === seq) { main.innerHTML = html`<p class="loading" role="status">ກຳລັງໂຫຼດ…</p>`; } }, 250);
+  let v;
+  try { v = await set[name](arg); } catch (e) { if (refresh || e.status === 401) { clearTimeout(wait); return; } if (!e.status && e.name !== 'ApiError' && e.code === undefined) console.error(e); v = problem(e); }
+  clearTimeout(wait);
+  if (my !== seq || !v) return;
+  const focusId = refresh && main.contains(document.activeElement) ? document.activeElement.id : '';
+  page = { ...v, name, arg };
+  main.innerHTML = html`<div class="view v-${name}">${v.body}</div>`;
+  document.title = v.title + ' | ເຮົາອາສາ';
+  paintNav(name);
+  if (refresh) { if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true }); }
+  else { scrollTo(0, 0); $('h1', main)?.focus({ preventScroll: true }); }
+  v.after?.();
+}
+addEventListener('hashchange', () => render());
+let soon = 0;
+const refreshSoon = () => { clearTimeout(soon); soon = setTimeout(() => { if (S.me && page?.live) render({ refresh: true }); }, 150); };
+
+// ---------- ເຂົ້າ / ອອກ ----------
+async function signIn(res) {
+  S.token = res.token; S.me = res.user; store.set('houseasa_token', res.token);
+  connect(); enablePush(api, S.config.vapidKey, false).catch(() => {});
+  const next = S.next || '#/'; S.next = ''; go(next);
+}
+function signOut() {
+  S.token = ''; S.me = null; page = null; store.set('houseasa_token', ''); stream?.abort(); stream = null;
+  if (location.hash && !/^#\/(login|register)?$/.test(location.hash)) location.hash = '#/login'; else render();
+}
+
+// ---------- ອັບເດດທັນທີ ----------
+let stream = null, chimeReady = null;
+async function connect() {
+  stream?.abort(); const ctl = stream = new AbortController(); let wait = 1000, first = true;
+  while (S.me && stream === ctl) {
+    try {
+      const res = await fetch('/api/events', { headers: { authorization: 'Bearer ' + S.token }, signal: ctl.signal });
+      if (!res.ok) { if (res.status === 401) { api('GET', '/me', undefined, { quiet: true }).catch(() => {}); return; } throw new Error('stream'); }
+      if (!first) refreshSoon();                                   // ອາດພາດບາງຢ່າງລະຫວ່າງຂາດການເຊື່ອມຕໍ່
+      first = false; wait = 1000;
+      const rd = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += value; const parts = buf.split('\n\n'); buf = parts.pop();
+        for (const p of parts) if (p.startsWith('data: ')) onEvent(JSON.parse(p.slice(6)));
+      }
+    } catch { if (ctl.signal.aborted) return; }
+    await new Promise((r) => setTimeout(r, wait)); wait = Math.min(wait * 2, 60000);
+  }
+}
+function onEvent(e) {
+  if (e.type === 'notice') { toast(e.body, { kind: 'news', title: e.title, path: e.path }); if (e.sound) chime(); return; }
+  if (e.type === 'comments' && page?.comments && String(page.comments) === String(e.id)) { reloadComments(); return; }
+  if (page?.live?.includes(e.type)) refreshSoon();
+}
+async function reloadComments() {
+  const id = page?.comments, list = await api('GET', `/posts/${id}/comments`, undefined, { quiet: true }).catch(() => null);
+  if (list && page?.comments === id && $('#comments')) $('#comments').innerHTML = html`${commentList(list)}`;
+}
+/** ສຽງແຈ້ງເຕືອນ: ໄຟລ໌ຂອງຜູ້ດູແລ ຫຼື ສຽງລະຄັງ 2 ໂນດໃນຕົວ */
+function chime() {
+  if (!chimeReady) return;
+  const url = S.config.settings.NotificationSoundURL;
+  if (url) { new Audio(url).play().catch(() => {}); return; }
+  [[880, 0], [1174.7, 0.18]].forEach(([f, t]) => {
+    const o = chimeReady.createOscillator(), g = chimeReady.createGain(), at = chimeReady.currentTime + t;
+    o.frequency.value = f; g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.25, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+    o.connect(g).connect(chimeReady.destination); o.start(at); o.stop(at + 1);
+  });
+}
+addEventListener('pointerdown', () => { try { chimeReady ||= new AudioContext(); } catch { /* ບໍ່ຮອງຮັບ */ } }, { once: true });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.me) { chimeReady?.resume(); refreshSoon(); } });
+setInterval(() => { if (S.me && document.visibilityState === 'visible') refreshSoon(); }, 4 * 60000);
+
+// ---------- ການກະທຳ ----------
+const post = (id) => page?.data?.posts?.find((p) => String(p.id) === String(id));
+const repaint = (p) => { const el = document.getElementById('like-' + p.id)?.closest('.bar'); if (!el) return; const f = document.activeElement?.id; el.outerHTML = html`${postBar(p)}`; if (f) document.getElementById(f)?.focus(); };
+const actions = {
+  retry: () => render(),
+  topic: (b) => { $('#f-topic').value = b.textContent; $('#f-details').focus(); },
+  locate: (b) => busy(b, async () => {
+    if (!navigator.geolocation) throw new Error('ອຸປະກອນນີ້ບໍ່ຮອງຮັບການບອກຕຳແໜ່ງ');
+    const pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, () => no(new Error('ຫາຕຳແໜ່ງບໍ່ໄດ້ ກະລຸນາເປີດ GPS ແລະ ອະນຸຍາດໃຫ້ແອັບໃຊ້ຕຳແໜ່ງ')), { enableHighAccuracy: true, timeout: 20000 }));
+    document.getElementById(b.dataset.for).value = `https://www.google.com/maps?q=${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`;
+    toast('ໃສ່ຕຳແໜ່ງປັດຈຸບັນແລ້ວ');
+  }),
+  accept: async (b) => {
+    if (!await ask({ title: 'ຮັບຊ່ວຍເຫຼືອຄຳຂໍນີ້ບໍ?', text: 'ຜູ້ຂໍຈະໄດ້ຮັບແຈ້ງເຕືອນວ່າທ່ານຈະຊ່ວຍ. ກະລຸນາໂທຫາເພື່ອນັດໝາຍ.', yes: 'ຮັບຊ່ວຍເຫຼືອ' })) return;
+    await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/accept`); toast('ຮັບຊ່ວຍເຫຼືອແລ້ວ ກະລຸນາຕິດຕໍ່ຜູ້ຂໍ'); }); await render();
+  },
+  complete: async (b) => {
+    if (!await ask({ title: 'ວຽກນີ້ສຳເລັດແລ້ວບໍ?', text: 'ຫຼັງຈາກນີ້ ທັງສອງຝ່າຍສາມາດໃຫ້ຄະແນນກັນໄດ້.', yes: 'ສຳເລັດແລ້ວ' })) return;
+    await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/complete`); toast('ສຳເລັດແລ້ວ ຂອບໃຈທີ່ຊ່ວຍເຫຼືອ'); go('#/rate/' + b.dataset.id); });
+  },
+  release: async (b) => {
+    if (!await ask({ title: 'ຄືນຄຳຂໍນີ້ບໍ?', text: 'ຄຳຂໍຈະກັບໄປລໍຖ້າ ໃຫ້ອາສາສະໝັກຄົນອື່ນຮັບແທນ.', yes: 'ຄືນຄຳຂໍ' })) return;
+    await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/release`); toast('ຄືນຄຳຂໍແລ້ວ'); go('#/requests/active'); });
+  },
+  cancel: async (b) => {
+    if (!await ask({ title: 'ຍົກເລີກຄຳຂໍນີ້ບໍ?', text: 'ຍົກເລີກແລ້ວກູ້ຄືນບໍ່ໄດ້. ຖ້າມີອາສາສະໝັກຮັບແລ້ວ ລາວຈະໄດ້ຮັບແຈ້ງ.', yes: 'ຍົກເລີກຄຳຂໍ', danger: true })) return;
+    await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/cancel`); toast('ຍົກເລີກຄຳຂໍແລ້ວ'); go('#/requests'); });
+  },
+  like: async (b) => {
+    const p = post(b.dataset.id); if (!p || p.busy) return; p.busy = true;
+    const old = { liked: p.liked, likes: p.likes }; p.liked = !p.liked; p.likes += p.liked ? 1 : -1; repaint(p);
+    try { Object.assign(p, await api('PUT', `/posts/${p.id}/like`, { liked: p.liked })); } catch (e) { Object.assign(p, old); fail(e); } p.busy = false; repaint(p);
+  },
+  share: async (b) => {
+    const p = post(b.dataset.id); if (!p) return;
+    const url = location.origin + '/', short = p.content.replace(/\s+/g, ' ').slice(0, 140), text = p.title + (short ? '\n\n' + short : '') + '\n\n' + url;
+    try {
+      if (isNative() && window.HouseAsaNative.shareText) window.HouseAsaNative.shareText(p.title, text);
+      else if (navigator.share) await navigator.share({ title: p.title, text });
+      else { await navigator.clipboard.writeText(text); toast('ຄັດລອກຂໍ້ຄວາມແລ້ວ ນຳໄປວາງເພື່ອແຊໄດ້'); }
+    } catch (e) { if (e.name !== 'AbortError') toast('ແຊບໍ່ສຳເລັດ', { kind: 'error' }); return; }
+    try { Object.assign(p, await api('POST', `/posts/${p.id}/share`)); repaint(p); } catch (e) { fail(e); }
+  },
+  'del-comment': async (b) => { if (await ask({ title: 'ລຶບຄຳຄິດເຫັນນີ້ບໍ?', yes: 'ລຶບ', danger: true })) await busy(b, async () => { await api('DELETE', '/comments/' + b.dataset.id); await reloadComments(); toast('ລຶບຄຳຄິດເຫັນແລ້ວ'); }); },
+  'push-on': (b) => busy(b, async () => { await enablePush(api, S.config.vapidKey, true); if (await pushState() === 'on') toast('ເປີດແຈ້ງເຕືອນແລ້ວ'); await render({ refresh: true }); }),
+  'push-off': (b) => busy(b, async () => { await disablePush(api); toast('ປິດແຈ້ງເຕືອນແລ້ວ'); await render({ refresh: true }); }),
+  'push-settings': () => window.HouseAsaNative.openNotificationSettings(),
+  install: async () => { const p = S.installer; S.installer = null; await p.prompt(); render({ refresh: true }); },
+  'no-photo': (b) => { S.photo = ''; $('#pic').innerHTML = html`${avatar('', 'xl')}`; b.remove(); },
+  logout: async () => {
+    if (!await ask({ title: 'ອອກຈາກລະບົບບໍ?', yes: 'ອອກຈາກລະບົບ' })) return;
+    await Promise.race([disablePush(api, { unsubscribe: false }).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]); signOut();
+  }
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && actions[b.dataset.do]) actions[b.dataset.do](b); });
+$('#skip').addEventListener('click', (e) => { e.preventDefault(); const h = $('#main h1') || $('#main'); h.tabIndex = -1; h.focus(); });
+
+const forms = {
+  login: async (d) => signIn(await api('POST', '/auth/login', d)),
+  register: async (d) => { const r = await api('POST', '/auth/register', { ...d, acceptPolicy: !!d.acceptPolicy }); toast('ສະໝັກສະມາຊິກສຳເລັດ'); await signIn(r); },
+  request: async (d) => { const r = await api('POST', '/requests', d); toast('ສົ່ງຄຳຂໍແລ້ວ ກຳລັງແຈ້ງອາສາສະໝັກ'); go('#/request/' + r.id); },
+  rate: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/rating`, { stars: Number(d.stars), comment: d.comment }); toast('ສົ່ງຄະແນນແລ້ວ ຂອບໃຈ'); go('#/requests/history'); },
+  comment: async (d, f) => { await api('POST', `/posts/${f.dataset.id}/comments`, d); f.reset(); await reloadComments(); toast('ສົ່ງຄຳຄິດເຫັນແລ້ວ'); },
+  edit: async (d) => { if (S.photo instanceof Blob) d.photoUrl = (await api('POST', '/me/uploads', S.photo)).url; else if (S.photo === '') d.photoUrl = ''; S.me = await api('PATCH', '/me', d); toast('ບັນທຶກແລ້ວ'); go('#/me'); },
+  password: async (d) => {
+    stream?.abort();                                               // ເຊີບເວີຈະຕັດການເຊື່ອມຕໍ່ທີ່ໃຊ້ token ເກົ່າ
+    try { const r = await api('POST', '/me/password', d); S.token = r.token; store.set('houseasa_token', r.token); } finally { connect(); }
+    toast('ປ່ຽນລະຫັດຜ່ານແລ້ວ'); go('#/me'); },
+  delete: async (d) => { await api('POST', '/me/delete', d); signOut(); toast('ລຶບບັນຊີແລ້ວ'); }
+};
+document.addEventListener('submit', (e) => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); submit(f, (d) => forms[f.dataset.form](d, f)); });
+document.addEventListener('change', async (e) => {
+  if (e.target.id !== 'photo' || !e.target.files[0]) return;
+  try { S.photo = await shrinkImage(e.target.files[0], 640); $('#pic').innerHTML = html`${avatar(URL.createObjectURL(S.photo), 'xl')}`; toast('ເລືອກຮູບແລ້ວ ກົດບັນທຶກເພື່ອໃຊ້ຮູບນີ້'); } catch (x) { fail(x); }
+});
+addEventListener('hashchange', () => { S.photo = undefined; });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installer = e; });
+
+// ---------- ເລີ່ມຕົ້ນ ----------
+async function boot() {
+  try {
+    [S.config, S.me] = await Promise.all([api('GET', '/config'), S.token ? api('GET', '/me').catch((e) => { if (e.status === 401) return null; throw e; }) : null]);
+  } catch (e) { root.innerHTML = html`<main class="boot">${empty('info', e.message, '', html`<button type="button" class="btn" id="again">ລອງໃໝ່</button>`)}</main>`; $('#again').onclick = boot; return; }
+  if (S.me) { connect(); enablePush(api, S.config.vapidKey, false).catch(() => {}); }
+  render();
+}
+if ('serviceWorker' in navigator && !isNative()) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('#/')) go(e.data.go); });
+}
+boot();

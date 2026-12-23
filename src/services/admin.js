@@ -1,0 +1,95 @@
+import crypto from 'node:crypto';
+import { bad, unauthorized, notFound, tooMany } from '../lib/errors.js';
+import { hashPassword, safeEqual, verifyPassword } from '../lib/security.js';
+import { same, oneOf, imageUrl, parseList } from '../lib/util.js';
+
+const TTL = 8 * 3600000;
+
+export function createAdmin(ctx) {
+  const { db, cfg, tokens, limiter, now, users, requests, content, events } = ctx;
+  const print = () => tokens.fingerprint('admin|' + cfg.adminUser + '|' + (cfg.adminPassword || cfg.adminPassHash));
+
+  async function login(b, ip) {
+    const k = 'admin:' + ip;
+    if (limiter.count(k) >= 6 || limiter.count('admin') >= 60) throw tooMany('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອເກີນໄປ ກະລຸນາລໍຖ້າ 15 ນາທີ');
+    const pass = String(b?.password ?? '').trim().slice(0, 200);
+    let okPass = false;
+    if (cfg.adminPassword) okPass = safeEqual(pass, cfg.adminPassword.trim());
+    else okPass = (await verifyPassword(pass, cfg.adminPassHash, cfg.legacyPepper)).ok && cfg.adminPassHash.includes('$');
+    if (!(safeEqual(String(b?.username ?? '').trim(), cfg.adminUser) && okPass)) {
+      limiter.hit(k, 900000); limiter.hit('admin', 900000);
+      throw bad('ຊື່ຜູ້ໃຊ້ ຫຼື ລະຫັດຜ່ານ ບໍ່ຖືກຕ້ອງ', 'bad_login');
+    }
+    limiter.reset(k);
+    await audit('ເຂົ້າສູ່ລະບົບ', '');
+    return { token: tokens.issue({ t: 'a', fp: print(), exp: Date.now() + TTL }) };
+  }
+  function authenticate(token) {
+    const p = tokens.read(token);
+    if (!p || p.t !== 'a' || p.fp !== print()) throw unauthorized('ກະລຸນາເຂົ້າສູ່ລະບົບຜູ້ດູແລໃໝ່');
+  }
+  const audit = (action, target, detail = '') => db.insert('AuditLog', { At: now(), Action: action, Target: String(target), Detail: String(detail).slice(0, 300) });
+  const auditLog = async () => (await db.all('AuditLog')).sort((a, b) => b.ID - a.ID).slice(0, 100).map((a) => ({ id: a.ID, at: a.At, action: a.Action, target: a.Target, detail: a.Detail }));
+
+  async function overview() {
+    const rq = await db.all('Requests'), n = (s) => rq.filter((r) => r.Status === s).length;
+    const ratings = await db.all('Ratings'), us = await db.all('Users');
+    return {
+      members: await users.stats(), requests: { pending: n('Pending'), accepted: n('Accepted'), completed: n('Completed'), cancelled: n('Cancelled') },
+      rating: { count: ratings.length, average: ratings.length ? Math.round(ratings.reduce((s, r) => s + Number(r.Stars), 0) / ratings.length * 10) / 10 : 0 },
+      waiting: await requests.present(rq.filter((r) => r.Status === 'Pending').sort((a, b) => String(a.CreatedAt).localeCompare(String(b.CreatedAt))).slice(0, 5)),
+      system: {
+        database: cfg.demo ? 'ໂໝດຕົວຢ່າງ (ຂໍ້ມູນຫາຍເມື່ອປິດ)' : 'Firestore: ' + cfg.projectId, androidPush: !!cfg.serviceAccount,
+        devices: us.reduce((s, u) => s + parseList(u.FcmTokens).length + parseList(u.WebPush).length, 0), online: events.count(),
+        driveFiles: (await content.driveLinks()).length, retentionDays: cfg.retentionDays
+      }
+    };
+  }
+  async function members() {
+    const rate = await users.ratingMap();
+    return (await db.all('Users')).filter((u) => u.Status !== 'Deleted').sort((a, b) => b.ID - a.ID).map((u) => ({
+      id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
+      userType: u.UserType, status: u.Status === 'Suspended' ? 'Suspended' : 'Active', photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
+      rating: rate(u), helped: Number(u.HelpedCount) || 0, received: Number(u.ReceivedHelpCount) || 0
+    }));
+  }
+  const member = async (id) => { const u = await db.find('Users', id); if (!u || u.Status === 'Deleted') throw notFound('ບໍ່ພົບສະມາຊິກ'); return u; };
+  async function editMember(id, b) {
+    const u = await member(id), patch = {};
+    if (b?.status !== undefined) patch.Status = oneOf(b.status, ['Active', 'Suspended'], 'ສະຖານະ');
+    if (b?.userType !== undefined) {
+      patch.UserType = oneOf(b.userType, ['Helper', 'Volunteer'], 'ປະເພດສະມາຊິກ');
+      if (patch.UserType !== u.UserType && (await db.all('Requests')).some((r) => ['Pending', 'Accepted'].includes(r.Status) && (same(r.RequesterID, id) || same(r.VolunteerID, id)))) throw bad('ສະມາຊິກຄົນນີ້ຍັງມີຄຳຂໍ ຫຼື ວຽກທີ່ບໍ່ສຳເລັດ ຈຶ່ງປ່ຽນປະເພດບໍ່ໄດ້');
+    }
+    await db.update('Users', id, patch);
+    events.kick(id);
+    await audit(patch.Status === 'Suspended' ? 'ລະງັບບັນຊີ' : patch.Status ? 'ເປີດໃຊ້ບັນຊີ' : 'ປ່ຽນປະເພດສະມາຊິກ', u.FullName, patch.UserType || '');
+  }
+  async function resetPassword(id) {
+    const u = await member(id);
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const pass = Array.from({ length: 10 }, () => abc[crypto.randomInt(abc.length)]).join('');
+    await db.update('Users', id, { Password: await hashPassword(pass) });
+    limiter.reset('login:' + String(u.Username).toLowerCase());
+    events.kick(id);
+    await audit('ຕັ້ງລະຫັດຜ່ານໃໝ່', u.FullName);
+    return { password: pass };
+  }
+  async function removeMember(id) { const u = await member(id); await users.erase(id); await audit('ລຶບສະມາຊິກ', 'ID ' + u.ID); }
+
+  const csvCell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  async function exportCsv(what) {
+    let head, rows;
+    if (what === 'members') {
+      head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ປະເພດ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
+      rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.userType, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
+    } else {
+      head = ['ID', 'ສະຖານະ', 'ຫົວຂໍ້', 'ລາຍລະອຽດ', 'ຜູ້ຂໍ', 'ອາສາສະໝັກ', 'ຕົ້ນທາງ', 'ປາຍທາງ', 'ວັນທີ', 'ເວລາ', 'ສ້າງເມື່ອ', 'ສຳເລັດເມື່ອ'];
+      rows = (await db.all('Requests')).map((r) => [r.ID, r.Status, r.Topic, r.Details, r.RequesterName, r.VolunteerName, r.OriginName, r.DestName, r.Date, r.Time, r.CreatedAt, r.CompletedAt]);
+    }
+    await audit('ດາວໂຫຼດຂໍ້ມູນ', what === 'members' ? 'ສະມາຊິກ' : 'ຄຳຂໍ');
+    return '\ufeff' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  }
+  const allRequests = async () => requests.present((await db.all('Requests')).sort((a, b) => b.ID - a.ID));
+  return { login, authenticate, audit, auditLog, overview, members, editMember, resetPassword, removeMember, exportCsv, allRequests };
+}

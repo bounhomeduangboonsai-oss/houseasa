@@ -1,0 +1,160 @@
+import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage } from './lib.js';
+import { isNative } from './push.js';
+
+const root = $('#root'), KEY = 'houseasa_admin';
+let token = ''; try { token = sessionStorage.getItem(KEY) || ''; } catch { /* ໂໝດສ່ວນຕົວ */ }
+const setToken = (t) => { token = t; try { t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY); } catch { /* ໂໝດສ່ວນຕົວ */ } };
+const open = createApi({ base: '/api', getToken: () => '', onExpired: () => {} });
+const api = createApi({ base: '/api/admin', getToken: () => token, onExpired: (e) => { setToken(''); toast(e.message, { kind: 'error' }); render(); } });
+const TYPE = { Helper: 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ', Volunteer: 'ອາສາສະໝັກ' };
+const NAV = [['overview', 'gauge', 'ພາບລວມ'], ['members', 'users', 'ສະມາຊິກ'], ['requests', 'list', 'ຄຳຂໍ'], ['posts', 'news', 'ຂ່າວ'], ['texts', 'text', 'ຂໍ້ຄວາມ ແລະ ໂລໂກ້'], ['about', 'info', 'ກ່ຽວກັບໂຄງການ'], ['contacts', 'contact', 'ຊ່ອງທາງຕິດຕໍ່'], ['log', 'log', 'ບັນທຶກການແກ້ໄຂ']];
+let data = {};
+const err = html`<p class="form-error" role="alert"></p>`;
+
+const memberRows = () => {
+  const q = ($('#f-q')?.value || '').trim().toLowerCase(), t = $('#type')?.value || '';
+  const list = data.members.filter((m) => (!t || (t === 'Suspended' ? m.status === t : m.userType === t)) && (!q || [m.fullName, m.username, m.phone].some((x) => String(x).toLowerCase().includes(q))));
+  return html`<div class="scroll"><table class="cards"><caption>${list.length} ຄົນ</caption><thead><tr><th>ຊື່</th><th>ປະເພດ</th><th>ເບີໂທ</th><th>ຄະແນນ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>
+    ${list.slice(0, 200).map((m) => html`<tr><td><strong>${m.fullName}</strong><small>${m.username}, ${m.age} ປີ, ${m.gender}</small>${m.status === 'Suspended' && html`<span class="off">ຖືກລະງັບ</span>`}</td><td>${TYPE[m.userType] || m.userType}<small>${m.userType === 'Volunteer' ? 'ຊ່ວຍ ' + m.helped : 'ໄດ້ຮັບ ' + m.received} ຄັ້ງ</small></td><td>${m.phone}</td><td>${stars(m.rating)}</td><td><button type="button" class="btn small" data-do="member" data-id="${m.id}">ຈັດການ<span class="sr"> ${m.fullName}</span></button></td></tr>`)}</tbody></table></div>${list.length > 200 && html`<p class="soft">ສະແດງ 200 ຄົນທຳອິດ. ໃຊ້ຊ່ອງຄົ້ນຫາເພື່ອຊອກຕໍ່.</p>`}`;
+};
+const requestRows = () => {
+  const s = $('#status')?.value || '', list = data.requests.filter((r) => !s || r.status === s);
+  return list.length ? html`<div class="scroll"><table class="cards"><caption>${list.length} ຄຳຂໍ</caption><thead><tr><th>ຄຳຂໍ</th><th>ຜູ້ຂໍ / ອາສາສະໝັກ</th><th>ວັນເວລາ</th><th>ສະຖານະ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>
+    ${list.map((r) => html`<tr><td><strong>${r.topic}</strong><small>${r.origin.name} ໄປ ${r.dest.name}</small></td><td>${r.requester?.name}<small>${r.volunteer?.name || 'ຍັງບໍ່ມີອາສາສະໝັກ'}</small></td><td>${dayText(r.date)} ${r.time}<small>ສົ່ງ ${ago(r.createdAt)}</small></td><td>${badge(r.status)}</td><td>${['pending', 'accepted'].includes(r.status) && html`<button type="button" class="btn small" data-do="cancel-request" data-id="${r.id}">ຍົກເລີກ<span class="sr"> ${r.topic}</span></button>`}</td></tr>`)}</tbody></table></div>` : empty('list', 'ບໍ່ມີຄຳຂໍ', 'ບໍ່ມີຄຳຂໍໃນສະຖານະນີ້.');
+};
+const exporter = (what) => (isNative() ? html`<p class="soft">ດາວໂຫຼດ CSV ໄດ້ໃນ browser ຄອມພິວເຕີ</p>` : html`<button type="button" class="btn small" data-do="export" data-what="${what}">${icon('download')}ດາວໂຫຼດ CSV</button>`);
+const views = {
+  async overview() {
+    const o = await api('GET', '/overview'), s = o.system;
+    return html`<h1 tabindex="-1">ພາບລວມ</h1>
+      <h2>ຄຳຂໍ</h2><dl class="figures"><div><dt>ລໍຖ້າອາສາສະໝັກ</dt><dd>${o.requests.pending}</dd></div><div><dt>ກຳລັງຊ່ວຍເຫຼືອ</dt><dd>${o.requests.accepted}</dd></div><div><dt>ຊ່ວຍສຳເລັດທັງໝົດ</dt><dd>${o.members.helped}</dd></div><div><dt>ຄະແນນສະເລ່ຍ</dt><dd>${o.rating.count ? o.rating.average : '–'}</dd></div></dl>
+      <h2>ສະມາຊິກ</h2><dl class="figures"><div><dt>ອາສາສະໝັກ</dt><dd>${o.members.volunteers}</dd></div><div><dt>ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</dt><dd>${o.members.helpers}</dd></div><div><dt>ອຸປະກອນຮັບແຈ້ງເຕືອນ</dt><dd>${s.devices}</dd></div><div><dt>ເປີດແອັບຢູ່ຕອນນີ້</dt><dd>${s.online}</dd></div></dl>
+      ${o.waiting.length > 0 && html`<h2>ລໍຖ້າດົນທີ່ສຸດ</h2><div class="scroll"><table><tbody>${o.waiting.map((r) => html`<tr><td><strong>${r.topic}</strong><small>${r.requester?.name}</small></td><td>${ago(r.createdAt)}</td></tr>`)}</tbody></table></div>`}
+      <h2>ລະບົບ</h2><div class="block"><p>${s.database}</p><p>ແຈ້ງເຕືອນແອັບ Android: ${s.androidPush ? 'ພ້ອມໃຊ້' : 'ຍັງບໍ່ໄດ້ຕັ້ງຄ່າ Firebase'}</p><p>${s.retentionDays > 0 ? `ຄຳຂໍທີ່ສຳເລັດ ຫຼື ຍົກເລີກ ຖືກລຶບອັດຕະໂນມັດຫຼັງ ${s.retentionDays} ວັນ` : 'ບໍ່ລຶບຄຳຂໍເກົ່າ'}</p>
+        <div class="inline"><button type="button" class="btn small" data-do="reload">${icon('refresh')}ອ່ານຖານຂໍ້ມູນໃໝ່</button>${s.driveFiles > 0 && html`<button type="button" class="btn small primary" data-do="drive">ຍ້າຍ ${s.driveFiles} ໄຟລ໌ອອກຈາກ Google Drive</button>`}</div><p class="hint">ກົດ “ອ່ານຖານຂໍ້ມູນໃໝ່” ຫຼັງຈາກແກ້ຂໍ້ມູນໃນ Firebase Console ໂດຍກົງ.</p></div>`;
+  },
+  async members() {
+    data.members = await api('GET', '/members');
+    return html`<h1 tabindex="-1">ສະມາຊິກ</h1><div class="tools">${field('q', 'ຄົ້ນຫາຊື່ ຫຼື ເບີໂທ', { type: 'search', required: false })}<div><label for="type">ສະແດງ</label><select id="type"><option value="">ທັງໝົດ</option><option value="Volunteer">ອາສາສະໝັກ</option><option value="Helper">ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</option><option value="Suspended">ຖືກລະງັບ</option></select></div>${exporter('members')}</div><div id="rows">${memberRows()}</div>`;
+  },
+  async requests() {
+    data.requests = await api('GET', '/requests');
+    return html`<h1 tabindex="-1">ຄຳຂໍ</h1><div class="tools"><div><label for="status">ສະຖານະ</label><select id="status"><option value="">ທັງໝົດ</option><option value="pending">ລໍຖ້າ</option><option value="accepted">ມີຄົນຮັບແລ້ວ</option><option value="completed">ສຳເລັດ</option><option value="cancelled">ຍົກເລີກ</option></select></div>${exporter('requests')}</div><div id="rows">${requestRows()}</div>`;
+  },
+  async posts() {
+    data.posts = await api('GET', '/posts');
+    const form = (p) => html`<form class="stack" data-form="post" data-id="${p?.id || ''}">${field('title', 'ຫົວຂໍ້', { value: p?.title, maxlength: 150 })}${field('content', 'ເນື້ອຫາ', { type: 'textarea', value: p?.content, required: false, maxlength: 5000, rows: 5 })}
+      ${p?.imageUrl && html`<img class="thumb" src="${p.imageUrl}" alt="ຮູບປັດຈຸບັນ"><label class="tick"><input type="checkbox" name="noImage"><span>ລຶບຮູບນີ້ອອກ</span></label>`}${field('image', p?.imageUrl ? 'ປ່ຽນຮູບ' : 'ຮູບປະກອບ', { type: 'file', accept: 'image/*', required: false })}
+      ${!p && html`<label class="tick"><input type="checkbox" name="notify"><span>ສົ່ງແຈ້ງເຕືອນຫາສະມາຊິກທຸກຄົນ</span></label>`}${err}<div class="inline"><button class="btn primary">${p ? 'ບັນທຶກ' : 'ໂພສຂ່າວ'}</button>${p && html`<button type="button" class="btn" data-do="comments" data-id="${p.id}">ຄຳຄິດເຫັນ ${p.comments}</button><button type="button" class="btn plain red" data-do="del-post" data-id="${p.id}">ລຶບຂ່າວ</button>`}</div>${p && html`<div id="cm-${p.id}"></div>`}</form>`;
+    return html`<h1 tabindex="-1">ຂ່າວ</h1>${wrap(html`<details class="block"${!data.posts.length && html` open`}><summary>ຂຽນຂ່າວໃໝ່</summary>${form()}</details>`)}${data.posts.map((p) => wrap(html`<details class="block" id="post-${p.id}"><summary>${p.title} <span class="soft">${ago(p.createdAt)}, ${p.likes} ໄລ, ${p.comments} ຄຳຄິດເຫັນ, ${p.shares} ແຊ</span></summary>${form(p)}</details>`))}`;
+  },
+  async texts() {
+    const { settings: s } = await open('GET', '/config');
+    return html`<h1 tabindex="-1">ຂໍ້ຄວາມ ແລະ ໂລໂກ້</h1><form class="block stack" data-form="texts">
+      ${field('WelcomeTitle', 'ຂໍ້ຄວາມຕ້ອນຮັບ (ໜ້າເຂົ້າລະບົບ)', { value: s.WelcomeTitle })}${field('TaglineText', 'ຄຳຂວັນ', { value: s.TaglineText })}${field('WelcomeMessage', 'ແນະນຳໂຄງການ', { type: 'textarea', value: s.WelcomeMessage })}${field('PrivacyPolicy', 'ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ', { type: 'textarea', value: s.PrivacyPolicy, rows: 6 })}${field('FooterText', 'ຂໍ້ຄວາມທ້າຍໜ້າ', { value: s.FooterText })}${err}<button class="btn primary">ບັນທຶກຂໍ້ຄວາມ</button></form>
+      <form class="block stack" data-form="logo"><h2>ໂລໂກ້</h2><img class="logo big" src="${s.LogoURL || '/icons/icon.svg'}" alt="ໂລໂກ້ປັດຈຸບັນ">${field('file', 'ເລືອກຮູບໂລໂກ້ໃໝ່', { type: 'file', accept: 'image/*' })}${err}<div class="inline"><button class="btn primary">ປ່ຽນໂລໂກ້</button>${s.LogoURL && html`<button type="button" class="btn plain" data-do="clear" data-key="LogoURL">ໃຊ້ໂລໂກ້ເດີມຂອງແອັບ</button>`}</div></form>
+      ${wrap(html`<form class="block stack" data-form="sound"><h2>ສຽງແຈ້ງເຕືອນ</h2>${s.NotificationSoundURL ? html`<audio controls src="${s.NotificationSoundURL}"></audio>` : html`<p class="soft">ຕອນນີ້ໃຊ້ສຽງລະຄັງໃນຕົວຂອງແອັບ.</p>`}${field('file', 'ເລືອກໄຟລ໌ສຽງໃໝ່', { type: 'file', accept: 'audio/*', hint: 'MP3, WAV, OGG ຫຼື M4A ບໍ່ເກີນ 4 MB' })}${err}<div class="inline"><button class="btn primary">ປ່ຽນສຽງ</button>${s.NotificationSoundURL && html`<button type="button" class="btn plain" data-do="clear" data-key="NotificationSoundURL">ໃຊ້ສຽງລະຄັງໃນຕົວ</button>`}</div></form>`)}`;
+  },
+  async about() {
+    const { topics } = await open('GET', '/about');
+    const form = (t) => wrap(html`<form class="block stack" data-form="about" data-id="${t?.id || ''}">${!t && html`<h2>ເພີ່ມຫົວຂໍ້ໃໝ່</h2>`}${field('title', 'ຫົວຂໍ້', { value: t?.title, maxlength: 150 })}${field('content', 'ເນື້ອຫາ', { type: 'textarea', value: t?.content, required: false })}${err}<div class="inline"><button class="btn primary">${t ? 'ບັນທຶກ' : 'ເພີ່ມຫົວຂໍ້'}</button>${t && html`<button type="button" class="btn plain red" data-do="del" data-path="/about/${t.id}" data-name="${t.title}">ລຶບ</button>`}</div></form>`);
+    return html`<h1 tabindex="-1">ກ່ຽວກັບໂຄງການ</h1>${topics.map(form)}${form()}`;
+  },
+  async contacts() {
+    const { contacts: list } = await open('GET', '/about');
+    const item = (c, i) => wrap(html`<form class="stack" data-form="item" data-id="${i?.id || ''}" data-topic="${c.id}"><div class="trio">${field('text', 'ຂໍ້ຄວາມ', { value: i?.text, required: false })}${field('phone', 'ເບີໂທ', { type: 'tel', value: i?.phone, required: false })}${field('url', 'ລິ້ງ', { type: 'url', value: i?.url, required: false, placeholder: 'https://' })}</div>${err}<div class="inline"><button class="btn small${i ? '' : ' primary'}">${i ? 'ບັນທຶກ' : 'ເພີ່ມລາຍການ'}</button>${i && html`<button type="button" class="btn small plain red" data-do="del" data-path="/contact-items/${i.id}" data-name="${i.text || i.phone || i.url}">ລຶບ</button>`}</div></form>`);
+    return html`<h1 tabindex="-1">ຊ່ອງທາງຕິດຕໍ່</h1>${list.map((c) => wrap(html`<section class="block"><form class="tools" data-form="contact" data-id="${c.id}">${field('title', 'ຊື່ຫົວຂໍ້', { value: c.title })}<button class="btn">ບັນທຶກ</button><button type="button" class="btn plain red" data-do="del" data-path="/contacts/${c.id}" data-name="${c.title}">ລຶບຫົວຂໍ້</button></form><div class="items">${c.items.map((i) => item(c, i))}${item(c)}</div></section>`))}
+      ${wrap(html`<form class="block tools" data-form="contact" data-id="">${field('title', 'ເພີ່ມຫົວຂໍ້ໃໝ່', { placeholder: 'ເຊັ່ນ ຮ້ອງຮຽນການບໍລິການ' })}<button class="btn primary">ເພີ່ມຫົວຂໍ້</button></form>`)}`;
+  },
+  async log() {
+    const list = await api('GET', '/audit');
+    return html`<h1 tabindex="-1">ບັນທຶກການແກ້ໄຂ</h1><div class="scroll"><table><caption>100 ລາຍການຫຼ້າສຸດ</caption><thead><tr><th>ເວລາ</th><th>ການກະທຳ</th><th>ລາຍການ</th></tr></thead><tbody>${list.map((a) => html`<tr><td>${a.at}</td><td>${a.action}</td><td>${a.target}${a.detail && html`<small>${a.detail}</small>`}</td></tr>`)}</tbody></table></div>`;
+  }
+};
+/** ຟອມຫຼາຍອັນໃນໜ້າດຽວ: ໃຫ້ id ບໍ່ຊ້ຳກັນ */
+let formNo = 0;
+function wrap(h) { const n = ++formNo, out = html``; out.s = String(h).replace(/ (id|for|aria-describedby)="f-/g, ` $1="f${n}-`); return out; }
+
+let seq = 0;
+async function render(keep = false) {
+  const my = ++seq;
+  if (!token) {
+    root.innerHTML = html`<main id="main"><form class="login stack" data-form="login"><h1 tabindex="-1">ເຂົ້າສູ່ລະບົບຜູ້ດູແລ</h1>${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none' })}${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'current-password' })}${err}<button class="btn primary big">ເຂົ້າສູ່ລະບົບ</button><p class="center"><a href="/">ກັບໄປແອັບ</a></p></form></main>`;
+    root.dataset.in = ''; return;
+  }
+  let name = location.hash.slice(2); if (!Object.hasOwn(views, name)) name = 'overview';
+  if (!root.dataset.in) { root.innerHTML = html`<div class="app"><nav class="nav" aria-label="ເມນູຜູ້ດູແລ"><div class="brand">ຜູ້ດູແລ ເຮົາອາສາ</div><div id="nav"></div></nav><main id="main"></main></div>`; root.dataset.in = '1'; }
+  $('#nav').innerHTML = html`${NAV.map(([n, i, l]) => html`<a href="#/${n}"${n === name && html` aria-current="page"`}>${icon(i)}<span>${l}</span></a>`)}<button type="button" data-do="logout">${icon('logout')}<span>ອອກຈາກລະບົບ</span></button>`;
+  if (!keep) $('#main').innerHTML = html`<p class="loading" role="status">ກຳລັງໂຫຼດ…</p>`;
+  let body; try { body = await views[name](); } catch (e) { if (e.status === 401) return; if (!e.status) console.error(e); body = empty('info', e.message, '', html`<button type="button" class="btn" data-do="retry">ລອງໃໝ່</button>`); }
+  if (my !== seq) return;
+  const y = scrollY; $('#main').innerHTML = body;
+  document.title = NAV.find((n) => n[0] === name)[2] + ' | ຜູ້ດູແລ ເຮົາອາສາ';
+  if (keep) scrollTo(0, y); else { scrollTo(0, 0); $('h1')?.focus({ preventScroll: true }); $('#nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+}
+addEventListener('hashchange', () => render());
+
+const upload = async (file, kind) => {
+  if (kind === 'audio' && file.size > 4 * 1048576) throw new Error('ໄຟລ໌ສຽງໃຫຍ່ເກີນ 4 MB');
+  return (await api('POST', '/uploads?kind=' + kind, kind === 'audio' ? file : await shrinkImage(file))).url;
+};
+const forms = {
+  login: async (d) => { const r = await open('POST', '/admin/login', d); setToken(r.token); render(); },
+  post: async (d, f) => {
+    const b = { title: d.title, content: d.content }, file = f.elements.image.files[0];
+    if (file) b.imageUrl = await upload(file, 'image'); else if (d.noImage) b.imageUrl = '';
+    if (f.dataset.id) await api('PUT', '/posts/' + f.dataset.id, b); else await api('POST', '/posts', { ...b, notify: !!d.notify });
+    toast(f.dataset.id ? 'ບັນທຶກແລ້ວ' : 'ໂພສຂ່າວແລ້ວ'); await render(true);
+  },
+  texts: async (d) => { await api('PUT', '/settings', d); toast('ບັນທຶກຂໍ້ຄວາມແລ້ວ'); },
+  logo: async (d, f) => { await api('PUT', '/settings', { LogoURL: await upload(f.elements.file.files[0], 'image') }); toast('ປ່ຽນໂລໂກ້ແລ້ວ'); await render(true); },
+  sound: async (d, f) => { await api('PUT', '/settings', { NotificationSoundURL: await upload(f.elements.file.files[0], 'audio') }); toast('ປ່ຽນສຽງແລ້ວ'); await render(true); },
+  about: async (d, f) => { await api(f.dataset.id ? 'PUT' : 'POST', '/about' + (f.dataset.id && '/' + f.dataset.id), d); toast('ບັນທຶກແລ້ວ'); await render(true); },
+  contact: async (d, f) => { await api(f.dataset.id ? 'PUT' : 'POST', '/contacts' + (f.dataset.id && '/' + f.dataset.id), d); toast('ບັນທຶກແລ້ວ'); await render(true); },
+  item: async (d, f) => { await (f.dataset.id ? api('PUT', '/contact-items/' + f.dataset.id, d) : api('POST', `/contacts/${f.dataset.topic}/items`, d)); toast('ບັນທຶກແລ້ວ'); await render(true); }
+};
+document.addEventListener('submit', (e) => { const f = e.target.closest('[data-form]'); if (f) { e.preventDefault(); submit(f, (d) => forms[f.dataset.form](d, f)); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'f-q' || e.target.id === 'type') $('#rows').innerHTML = memberRows(); if (e.target.id === 'status') $('#rows').innerHTML = requestRows(); });
+
+const yes = async (o, b, fn) => { if (await ask(o)) await busy(b, fn); };
+const actions = {
+  retry: () => render(),
+  logout: () => { setToken(''); render(); },
+  reload: (b) => busy(b, async () => { await api('POST', '/reload'); toast('ອ່ານຖານຂໍ້ມູນໃໝ່ແລ້ວ'); await render(true); }),
+  drive: (b) => busy(b, async () => {
+    toast('ກຳລັງຍ້າຍໄຟລ໌ ອາດໃຊ້ເວລາຫຼາຍນາທີ'); const r = await api('POST', '/migrate-drive');
+    toast(`ຍ້າຍແລ້ວ ${r.moved} ໄຟລ໌, ຍັງເຫຼືອ ${r.remaining}`, { kind: r.failed.length ? 'error' : 'ok', title: r.failed.length ? `ຍ້າຍບໍ່ໄດ້ ${r.failed.length} ໄຟລ໌ (ໄຟລ໌ອາດຖືກລຶບ ຫຼື ບໍ່ໄດ້ແຊສາທາລະນະ)` : '' }); await render(true);
+  }),
+  export: (b) => busy(b, async () => {
+    const blob = await api('GET', '/export/' + b.dataset.what), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `houseasa-${b.dataset.what}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }),
+  member: async (b) => {
+    const m = data.members.find((x) => String(x.id) === b.dataset.id), d = document.createElement('dialog');
+    d.setAttribute('aria-labelledby', 'mTitle');
+    d.innerHTML = html`<form method="dialog"><div class="person">${avatar(m.photoUrl)}<div><h2 id="mTitle">${m.fullName}</h2><span class="soft">${TYPE[m.userType]}, ສະໝັກ ${String(m.createdAt).slice(0, 10)}</span></div></div>
+      <div class="actions"><button class="btn" value="reset">${icon('key')}ຕັ້ງລະຫັດຜ່ານໃໝ່</button><button class="btn" value="type">${icon('users')}ປ່ຽນເປັນ${TYPE[m.userType === 'Volunteer' ? 'Helper' : 'Volunteer']}</button><button class="btn" value="status">${icon('ban')}${m.status === 'Suspended' ? 'ເປີດໃຊ້ບັນຊີ' : 'ລະງັບບັນຊີ'}</button><button class="btn plain red" value="delete">${icon('trash')}ລຶບບັນຊີຖາວອນ</button><button class="btn plain" value="">ປິດ</button></div></form>`;
+    document.body.append(d); d.showModal();
+    const v = await new Promise((r) => d.addEventListener('close', () => { d.remove(); b.focus(); r(d.returnValue); }));
+    const url = '/members/' + m.id;
+    if (v === 'reset') await yes({ title: `ຕັ້ງລະຫັດຜ່ານໃໝ່ໃຫ້ ${m.fullName} ບໍ?`, text: 'ລະຫັດເກົ່າຈະໃຊ້ບໍ່ໄດ້ ແລະ ທຸກອຸປະກອນຕ້ອງເຂົ້າລະບົບໃໝ່. ກວດໃຫ້ແນ່ໃຈວ່າຄົນທີ່ຂໍແມ່ນເຈົ້າຂອງບັນຊີ.', yes: 'ຕັ້ງລະຫັດໃໝ່' }, b, async () => {
+      const r = await api('POST', url + '/password');
+      await ask({ title: 'ລະຫັດຜ່ານໃໝ່', body: html`<p>ສົ່ງລະຫັດນີ້ໃຫ້ ${m.fullName} ແລະ ບອກໃຫ້ປ່ຽນເອງໃນເມນູ “ຂ້ອຍ”. ມັນຈະບໍ່ສະແດງອີກ.</p><code class="pass">${r.password}</code>`, yes: 'ຈົດໄວ້ແລ້ວ', no: '' });
+    });
+    if (v === 'status') { const off = m.status !== 'Suspended'; await yes({ title: off ? `ລະງັບບັນຊີ ${m.fullName} ບໍ?` : `ເປີດໃຊ້ບັນຊີ ${m.fullName} ບໍ?`, text: off ? 'ລາວຈະຖືກອອກຈາກລະບົບ ແລະ ເຂົ້າບໍ່ໄດ້ຈົນກວ່າທ່ານຈະເປີດໃຊ້ຄືນ.' : '', yes: off ? 'ລະງັບບັນຊີ' : 'ເປີດໃຊ້ບັນຊີ', danger: off }, b, async () => { await api('PATCH', url, { status: off ? 'Suspended' : 'Active' }); toast(off ? 'ລະງັບບັນຊີແລ້ວ' : 'ເປີດໃຊ້ບັນຊີແລ້ວ'); await render(true); }); }
+    if (v === 'type') { const t = m.userType === 'Volunteer' ? 'Helper' : 'Volunteer'; await yes({ title: `ປ່ຽນ ${m.fullName} ເປັນ${TYPE[t]}ບໍ?`, yes: 'ປ່ຽນປະເພດ' }, b, async () => { await api('PATCH', url, { userType: t }); toast('ປ່ຽນປະເພດແລ້ວ'); await render(true); }); }
+    if (v === 'delete') await yes({ title: `ລຶບບັນຊີ ${m.fullName} ຖາວອນບໍ?`, text: 'ຂໍ້ມູນສ່ວນຕົວ, ຄຳຂໍ ແລະ ຄຳຄິດເຫັນຈະຖືກລຶບ. ກູ້ຄືນບໍ່ໄດ້.', yes: 'ລຶບຖາວອນ', danger: true }, b, async () => { await api('DELETE', url); toast('ລຶບບັນຊີແລ້ວ'); await render(true); });
+  },
+  'cancel-request': (b) => yes({ title: 'ຍົກເລີກຄຳຂໍນີ້ບໍ?', text: 'ຜູ້ຂໍ ແລະ ອາສາສະໝັກຈະໄດ້ຮັບແຈ້ງ. ກູ້ຄືນບໍ່ໄດ້.', yes: 'ຍົກເລີກຄຳຂໍ', danger: true }, b, async () => { await api('POST', `/requests/${b.dataset.id}/cancel`); toast('ຍົກເລີກຄຳຂໍແລ້ວ'); await render(true); }),
+  del: (b) => yes({ title: `ລຶບ “${b.dataset.name}” ບໍ?`, text: 'ກູ້ຄືນບໍ່ໄດ້.', yes: 'ລຶບ', danger: true }, b, async () => { await api('DELETE', b.dataset.path); toast('ລຶບແລ້ວ'); await render(true); }),
+  'del-post': (b) => yes({ title: 'ລຶບຂ່າວນີ້ບໍ?', text: 'ຄຳຄິດເຫັນ ແລະ ຍອດໄລຂອງຂ່າວນີ້ຈະຖືກລຶບນຳ.', yes: 'ລຶບຂ່າວ', danger: true }, b, async () => { await api('DELETE', '/posts/' + b.dataset.id); toast('ລຶບຂ່າວແລ້ວ'); await render(true); }),
+  comments: (b) => busy(b, async () => {
+    const list = await api('GET', `/posts/${b.dataset.id}/comments`), el = b.closest('form').querySelector('[id^=cm-]');
+    el.innerHTML = list.length ? html`<ul class="comments">${list.map((c) => html`<li><div><p><strong>${c.name}</strong> <span class="soft">${ago(c.createdAt)}</span></p><p class="pre">${c.text}</p><button type="button" class="textbtn red" data-do="del-comment" data-id="${c.id}">ລຶບ</button></div></li>`)}</ul>` : html`<p class="soft">ຍັງບໍ່ມີຄຳຄິດເຫັນ</p>`;
+  }),
+  'del-comment': (b) => yes({ title: 'ລຶບຄຳຄິດເຫັນນີ້ບໍ?', yes: 'ລຶບ', danger: true }, b, async () => { await api('DELETE', '/comments/' + b.dataset.id); b.closest('li').remove(); toast('ລຶບຄຳຄິດເຫັນແລ້ວ'); }),
+  clear: (b) => yes({ title: 'ກັບໄປໃຊ້ຄ່າເດີມຂອງແອັບບໍ?', yes: 'ໃຊ້ຄ່າເດີມ' }, b, async () => { await api('PUT', '/settings', { [b.dataset.key]: '' }); toast('ບັນທຶກແລ້ວ'); await render(true); })
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && actions[b.dataset.do]) actions[b.dataset.do](b); });
+$('#skip').addEventListener('click', (e) => { e.preventDefault(); $('#main h1')?.focus(); });
+render();

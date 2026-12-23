@@ -1,0 +1,145 @@
+import { bad, unauthorized, forbidden, tooMany, conflict } from '../lib/errors.js';
+import { hashPassword, verifyPassword } from '../lib/security.js';
+import { same, text, oneOf, age, phone, intlPhone, imageUrl } from '../lib/util.js';
+
+export const GENDERS = ['ຊາຍ', 'ຍິງ', 'ອື່ນໆ'];
+const TTL = 30 * 24 * 3600000, WINDOW = 15 * 60000;
+const DUP_PHONE = 'ເບີໂທລະສັບນີ້ຖືກລົງທະບຽນແລ້ວ ກະລຸນາໃສ່ເບີອື່ນ';
+
+export function createUsers(ctx) {
+  const { db, tokens, limiter, cfg, now, files, events, log } = ctx;
+  const issue = (u) => tokens.issue({ t: 'u', id: u.ID, fp: tokens.fingerprint(u.Password), exp: Date.now() + TTL });
+  const newPassword = (v) => { const s = text(v, 'ລະຫັດຜ່ານ', { min: 8, max: 100 }); return s; };
+  const samePhone = (a, b) => { const x = intlPhone(a); return !!x && x === intlPhone(b); };
+
+  /** ຄະແນນສະເລ່ຍຂອງທຸກຄົນ ແຍກຕາມບົດບາດ */
+  async function ratingMap() {
+    const m = new Map();
+    for (const r of await db.all('Ratings')) {
+      const k = r.Direction + ':' + r.RateeID, c = m.get(k) || { sum: 0, count: 0 };
+      c.sum += Number(r.Stars) || 0; c.count++; m.set(k, c);
+    }
+    return (u) => {
+      const c = m.get((u.UserType === 'Volunteer' ? 'toVolunteer:' : 'toRequester:') + u.ID);
+      return c ? { average: Math.round(c.sum / c.count * 10) / 10, count: c.count } : { average: 0, count: 0 };
+    };
+  }
+  async function profile(u) {
+    return {
+      id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
+      userType: u.UserType, photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
+      rating: (await ratingMap())(u), helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
+    };
+  }
+
+  async function authenticate(token) {
+    const p = tokens.read(token);
+    if (!p || p.t !== 'u') throw unauthorized();
+    const u = await db.find('Users', p.id);
+    if (!u || u.Status === 'Deleted' || tokens.fingerprint(u.Password) !== p.fp) throw unauthorized();
+    if (u.Status === 'Suspended') throw unauthorized('ບັນຊີນີ້ຖືກລະງັບ ກະລຸນາຕິດຕໍ່ຜູ້ດູແລລະບົບ');
+    return u;
+  }
+
+  async function register(body, ip) {
+    if (limiter.count('reg:' + ip) >= 60) throw tooMany();
+    const username = text(body?.username, 'ຊື່ຜູ້ໃຊ້', { min: 3, max: 40 });
+    if (/\s/.test(username)) throw bad('ຊື່ຜູ້ໃຊ້ຕ້ອງບໍ່ມີຍະຫວ່າງ');
+    const password = newPassword(body?.password);
+    if (password.toLowerCase() === username.toLowerCase()) throw bad('ລະຫັດຜ່ານຕ້ອງບໍ່ຄືກັບຊື່ຜູ້ໃຊ້');
+    const ph = phone(body?.phone);
+    const rec = {
+      Username: username, Password: '', FullName: text(body?.fullName, 'ຊື່ ແລະ ນາມສະກຸນ', { max: 100 }), Age: age(body?.age),
+      Gender: oneOf(body?.gender, GENDERS, 'ເພດ'), Phone: ph, WhatsApp: phone(body?.whatsapp, 'ເບີ WhatsApp', false) || ph,
+      UserType: oneOf(body?.userType, ['Helper', 'Volunteer'], 'ປະເພດສະມາຊິກ'), AvgRating: 0, RatingCount: 0, CreatedAt: now(),
+      PhotoURL: '', HelpedCount: 0, ReceivedHelpCount: 0, FcmTokens: '[]', WebPush: '[]', Status: 'Active'
+    };
+    if (body?.acceptPolicy !== true) throw bad('ກະລຸນາຍອມຮັບນະໂຍບາຍຄວາມເປັນສ່ວນຕົວກ່ອນ');
+    rec.Password = await hashPassword(password);
+    limiter.hit('reg:' + ip, 3600000);
+    const u = await db.insert('Users', rec, { check: (rows) => {
+      if (rows.some((x) => String(x.Username).toLowerCase() === username.toLowerCase())) throw conflict('ຊື່ຜູ້ໃຊ້ນີ້ຖືກໃຊ້ແລ້ວ ກະລຸນາເລືອກຊື່ອື່ນ', 'username_taken');
+      if (rows.some((x) => samePhone(x.Phone, ph))) throw conflict(DUP_PHONE, 'phone_taken');
+    } });
+    return { token: issue(u), user: await profile(u) };
+  }
+
+  async function login(body, ip) {
+    const name = String(body?.username ?? '').trim().toLowerCase(), pass = String(body?.password ?? '').trim();
+    if (!name || !pass) throw bad('ກະລຸນາປ້ອນຊື່ຜູ້ໃຊ້ ແລະ ລະຫັດຜ່ານ');
+    if (name.length > 100 || pass.length > 200) throw bad('ຊື່ຜູ້ໃຊ້ ຫຼື ລະຫັດຜ່ານ ບໍ່ຖືກຕ້ອງ');
+    const k1 = 'login:' + name + ':' + ip, k2 = 'login:' + name, k3 = 'loginip:' + ip;
+    if (limiter.count(k1) >= 10 || limiter.count(k2) >= 60 || limiter.count(k3) >= 100) throw tooMany('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອເກີນໄປ ກະລຸນາລໍຖ້າ 15 ນາທີ ແລ້ວລອງໃໝ່');
+    let u = (await db.all('Users')).find((x) => x.Status !== 'Deleted' && String(x.Username).trim().toLowerCase() === name);
+    let v = { ok: false };
+    try { v = await verifyPassword(pass, u ? u.Password : 's2$16384$AAAAAAAAAAAAAAAAAAAAAA$AA', cfg.legacyPepper); }
+    catch (e) {
+      if (e.code !== 'NO_PEPPER') throw e;
+      log.error('login', 'ບັນຊີເກົ່າເຂົ້າບໍ່ໄດ້: ຕ້ອງຕັ້ງ PASSWORD_PEPPER ໃຫ້ຄືກັບໃນ Apps Script');
+      throw forbidden('ລະບົບຍັງຕັ້ງຄ່າບໍ່ຄົບສຳລັບບັນຊີເກົ່າ ກະລຸນາແຈ້ງຜູ້ດູແລລະບົບ');
+    }
+    if (!u || !v.ok) {
+      [k1, k2, k3].forEach((k) => limiter.hit(k, WINDOW));
+      throw bad('ຊື່ຜູ້ໃຊ້ ຫຼື ລະຫັດຜ່ານ ບໍ່ຖືກຕ້ອງ', 'bad_login');
+    }
+    if (u.Status === 'Suspended') throw forbidden('ບັນຊີນີ້ຖືກລະງັບ ກະລຸນາຕິດຕໍ່ຜູ້ດູແລລະບົບ');
+    limiter.reset(k1); limiter.reset(k2);
+    if (v.upgrade) u = await db.update('Users', u.ID, { Password: await hashPassword(pass) });
+    return { token: issue(u), user: await profile(u) };
+  }
+
+  async function updateMe(me, body) {
+    const patch = {};
+    if (body.fullName !== undefined) patch.FullName = text(body.fullName, 'ຊື່ ແລະ ນາມສະກຸນ', { max: 100 });
+    if (body.age !== undefined) patch.Age = age(body.age);
+    if (body.gender !== undefined) patch.Gender = oneOf(body.gender, GENDERS, 'ເພດ');
+    if (body.phone !== undefined) patch.Phone = phone(body.phone);
+    if (body.whatsapp !== undefined) patch.WhatsApp = phone(body.whatsapp, 'ເບີ WhatsApp', false) || patch.Phone || me.Phone;
+    if (body.photoUrl !== undefined) {
+      if (body.photoUrl && !(await files.owned(body.photoUrl, 'u' + me.ID))) throw bad('ຮູບບໍ່ຖືກຕ້ອງ');
+      patch.PhotoURL = body.photoUrl || '';
+    }
+    const u = await db.lock('insert:Users', async () => {        // lock ດຽວກັບການສະໝັກ ເພື່ອກັນເບີຊ້ຳ
+      if (patch.Phone && (await db.all('Users')).some((x) => !same(x.ID, me.ID) && samePhone(x.Phone, patch.Phone))) throw conflict(DUP_PHONE, 'phone_taken');
+      return db.update('Users', me.ID, patch);
+    });
+    if (patch.PhotoURL !== undefined && me.PhotoURL !== patch.PhotoURL) await files.drop(me.PhotoURL).catch(() => {});
+    return profile(u);
+  }
+
+  async function checkPassword(me, pass) {
+    const k = 'pw:' + me.ID;
+    if (limiter.count(k) >= 10) throw tooMany();
+    if (!(await verifyPassword(String(pass ?? '').trim(), me.Password, cfg.legacyPepper)).ok) { limiter.hit(k, WINDOW); throw bad('ລະຫັດຜ່ານປັດຈຸບັນບໍ່ຖືກຕ້ອງ'); }
+  }
+  async function changePassword(me, body) {
+    await checkPassword(me, body?.current);
+    const u = await db.update('Users', me.ID, { Password: await hashPassword(newPassword(body?.next)) });
+    events.kick(me.ID);
+    return { token: issue(u) };                                  // token ເກົ່າໃນເຄື່ອງອື່ນໃຊ້ບໍ່ໄດ້ອີກ
+  }
+
+  /** ລຶບບັນຊີ: ລ້າງຂໍ້ມູນສ່ວນຕົວ ແຕ່ເກັບແຖວ (ID) ໄວ້ ເພື່ອບໍ່ໃຫ້ຄົນໃໝ່ໄດ້ ID ແລະ ຄະແນນຂອງຄົນເກົ່າ */
+  async function erase(id) {
+    const u = await db.find('Users', id);
+    if (!u) return;
+    const reqs = await db.all('Requests');
+    if (reqs.some((r) => r.Status === 'Accepted' && (same(r.VolunteerID, id) || same(r.RequesterID, id)))) throw conflict('ຍັງມີວຽກທີ່ກຳລັງດຳເນີນຢູ່ ກະລຸນາສຳເລັດ, ຄືນ ຫຼື ຍົກເລີກກ່ອນລຶບບັນຊີ');
+    for (const r of reqs) {
+      if (same(r.RequesterID, id)) await db.remove('Requests', r.ID);
+      else if (same(r.VolunteerID, id)) await db.update('Requests', r.ID, { VolunteerName: 'ບັນຊີທີ່ລຶບແລ້ວ' });
+    }
+    for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (x) => same(x.UserID, id));
+    await files.drop(u.PhotoURL).catch(() => {});
+    await db.update('Users', id, { Username: '', Password: '', FullName: 'ບັນຊີທີ່ລຶບແລ້ວ', Age: '', Gender: '', Phone: '', WhatsApp: '', PhotoURL: '', FcmTokens: '[]', WebPush: '[]', UserType: 'Deleted', Status: 'Deleted' });
+    events.kick(id); events.toVolunteers({ type: 'requests' }); events.toAll({ type: 'posts' });
+  }
+  async function deleteMe(me, body) { await checkPassword(me, body?.password); await erase(me.ID); }
+
+  async function stats() {
+    const us = (await db.all('Users')).filter((u) => u.Status !== 'Deleted');
+    const n = (t) => us.filter((u) => u.UserType === t).length;
+    return { helpers: n('Helper'), volunteers: n('Volunteer'), total: us.length, helped: us.reduce((s, u) => s + (Number(u.HelpedCount) || 0), 0) };
+  }
+  return { register, login, authenticate, profile, ratingMap, updateMe, changePassword, deleteMe, erase, stats };
+}

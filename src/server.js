@@ -1,0 +1,28 @@
+import { loadConfig } from './config.js';
+import { createContext } from './context.js';
+import { createApp } from './app.js';
+
+try { process.loadEnvFile(); } catch { /* ບໍ່ມີ .env: ໃຊ້ຄ່າຈາກ hosting */ }
+let cfg;
+try { cfg = loadConfig(process.env, process.argv); } catch (e) { console.error('\n' + e.message + '\n'); process.exit(1); }
+const ctx = createContext(cfg);
+if (cfg.demo) await (await import('./demo.js')).seed(ctx);
+
+const server = createApp(ctx).listen(cfg.port, (err) => {
+  if (err) { console.error('ເປີດພອດ ' + cfg.port + ' ບໍ່ໄດ້: ' + err.message); process.exit(1); }
+  ctx.log.info('start', `ເປີດແລ້ວທີ່ http://localhost:${cfg.port} (${cfg.demo ? 'ໂໝດຕົວຢ່າງ' : 'Firestore ' + cfg.projectId})`);
+  if (cfg.demo) console.log('\n  ອາສາສະໝັກ: volunteer / demo1234\n  ຜູ້ຂໍ:       helper / demo1234\n  ຜູ້ດູແລ:     admin / admin1234  (ທີ່ /admin)\n');
+});
+const cleanup = () => ctx.background(ctx.requests.purge().then((n) => n && ctx.log.info('purge', `ລຶບຄຳຂໍເກົ່າ ${n} ລາຍການ`)));
+if (!cfg.demo) { ctx.background(ctx.users.stats().then((s) => ctx.log.info('database', `ເຊື່ອມຕໍ່ໄດ້ ສະມາຊິກ ${s.total} ຄົນ`))); cleanup(); }
+setInterval(cleanup, 6 * 3600000).unref();
+
+async function stop() {
+  ctx.events.close();
+  server.close();
+  await Promise.race([Promise.allSettled([...ctx.jobs]), new Promise((r) => setTimeout(r, 8000))]);
+  process.exit(0);
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+process.on('unhandledRejection', (e) => ctx.log.error('unhandledRejection', e?.stack || String(e)));

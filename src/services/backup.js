@@ -7,7 +7,7 @@ import { sealer } from '../lib/security.js';
 import { same, samePhone, by, parseList } from '../lib/util.js';
 
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
-const TABLES = ['Users', 'Requests', 'Ratings', 'Settings', 'Posts', 'PostLikes', 'PostShares', 'PostComments', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics', 'Reports', 'Service', 'Certificates', 'Notices', 'Joins', 'Stats', 'AuditLog'];
+const TABLES = ['Users', 'Requests', 'Ratings', 'Settings', 'Posts', 'PostLikes', 'PostShares', 'PostComments', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics', 'Reports', 'Service', 'Certificates', 'Notices', 'Joins', 'Staff', 'Stats', 'AuditLog'];
 const CONTENT = ['Posts', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics'];
 const CHUNK = 700 * 1024, KEEP_DAYS = 14, KEEP_MIN = 7;
 
@@ -111,7 +111,7 @@ export function createBackup(ctx) {
   /** ໄຟລ໌ໃຫ້ຜູ້ດູແລເກັບໄວ້ນອກ Firebase: ບໍ່ມີລະຫັດຜ່ານ ຫຼື ກຸນແຈອຸປະກອນ */
   async function download(id) {
     const { row, tables } = await open(id);
-    return { app: 'houseasa', at: row.At, tables: { ...tables, Users: tables.Users.map(({ Password, FcmTokens, WebPush, DocID, ...u }) => u) } };
+    return { app: 'houseasa', at: row.At, tables: { ...tables, Staff: undefined, Users: tables.Users.map(({ Password, FcmTokens, WebPush, DocID, ...u }) => u) } };
   }
   return { create, daily, list, last, preview, restoreMember, restoreContent, download };
 }

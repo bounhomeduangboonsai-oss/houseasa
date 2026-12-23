@@ -2,6 +2,7 @@
 // ຄຳຂໍຖືກລຶບຫຼັງຈົບວຽກ 7 ມື້ ຈຶ່ງເກັບສະຖິຕິແຍກ ໂດຍບໍ່ເກັບຊື່ຜູ້ຂໍ ຫຼື ເລື່ອງທີ່ຂໍ.
 import crypto from 'node:crypto';
 import { bad, conflict, forbidden, notFound } from '../lib/errors.js';
+import { CODES } from '../../public/js/regions.js';
 import { orgOf } from './users.js';
 import { same, by, text, oneOf } from '../lib/util.js';
 
@@ -18,18 +19,20 @@ export function createImpact(ctx) {
   const who = (id) => crypto.createHmac('sha256', cfg.tokenSecret).update('helped-' + id).digest('hex').slice(0, 16);      // ນັບຄົນບໍ່ຊ້ຳ ໂດຍບໍ່ຮູ້ວ່າແມ່ນໃຜ
 
   // ---------- ຕົວນັບລາຍເດືອນ ----------
-  const bump = (add) => db.lock('stats', async () => {
-    const m = month(now());
-    if (await db.find('Stats', m)) return db.update('Stats', m, (s) => Object.fromEntries(Object.entries(add).map(([k, v]) => [k, (Number(s[k]) || 0) + v])));
+  const statKey = (m, p) => (p ? m + '_' + p : m);
+  const bumpOne = (add, p) => db.lock('stats', async () => {
+    const m = month(now()), key = statKey(m, p), here = (x) => !p || x.Province === p;
+    if (await db.find('Stats', key)) return db.update('Stats', key, (s) => Object.fromEntries(Object.entries(add).map(([k, v]) => [k, (Number(s[k]) || 0) + v])));
     // ເດືອນທຳອິດທີ່ໃຊ້: ນັບຈາກຂໍ້ມູນທີ່ມີຢູ່ (ລວມລາຍການທີ່ຫາກໍ່ເກີດ)
-    const rq = (await db.all('Requests')), made = rq.filter((r) => month(r.CreatedAt) === m), us = (await db.all('Users')).filter((u) => month(u.CreatedAt) === m), acc = rq.filter((r) => month(r.AcceptedAt) === m);
-    return db.insert('Stats', { Month: m, Created: made.length, Online: made.filter((r) => r.HelpMode === 'Online').length, Cancelled: rq.filter((r) => month(r.CancelledAt) === m).length, NewHelpers: us.filter((u) => u.UserType === 'Helper').length, NewVolunteers: us.filter((u) => u.UserType === 'Volunteer').length, NewOrgs: us.filter((u) => u.UserType === 'Org').length, Accepted: acc.length, WaitMinutes: Math.round(acc.reduce((s, r) => s + minutes(r.CreatedAt, r.AcceptedAt), 0)) }, { id: m });
+    const rq = (await db.all('Requests')).filter(here), made = rq.filter((r) => month(r.CreatedAt) === m), us = (await db.all('Users')).filter((u) => here(u) && month(u.CreatedAt) === m), acc = rq.filter((r) => month(r.AcceptedAt) === m);
+    return db.insert('Stats', { Month: m, Province: p || '', Created: made.length, Online: made.filter((r) => r.HelpMode === 'Online').length, Cancelled: rq.filter((r) => month(r.CancelledAt) === m).length, NewHelpers: us.filter((u) => u.UserType === 'Helper').length, NewVolunteers: us.filter((u) => u.UserType === 'Volunteer').length, NewOrgs: us.filter((u) => u.UserType === 'Org').length, Accepted: acc.length, WaitMinutes: Math.round(acc.reduce((s, r) => s + minutes(r.CreatedAt, r.AcceptedAt), 0)) }, { id: key });
   }).catch((e) => log.warn('stats', e.message));
-  const count = (add) => background(Promise.resolve(bump(add)));
+  const bump = async (add, p) => { await bumpOne(add); if (p) await bumpOne(add, p); };
+  const count = (add, p) => background(bump(add, p));
 
   // ---------- ຊົ່ວໂມງ ----------
   async function record(r, hours, byRequester) {
-    await db.insert('Service', { RequestID: r.ID, VolunteerID: r.VolunteerID, Who: who(r.RequesterID), Hours: hours, Mode: r.HelpMode === 'Online' ? 'Online' : 'Offline', Date: [String(r.Date), String(r.CompletedAt).slice(0, 10)].sort()[0], CompletedAt: r.CompletedAt, Confirmed: byRequester && hours ? 'yes' : '' });
+    await db.insert('Service', { RequestID: r.ID, VolunteerID: r.VolunteerID, Province: r.Province || '', Who: who(r.RequesterID), Hours: hours, Mode: r.HelpMode === 'Online' ? 'Online' : 'Offline', Date: [String(r.Date), String(r.CompletedAt).slice(0, 10)].sort()[0], CompletedAt: r.CompletedAt, Confirmed: byRequester && hours ? 'yes' : '' });
   }
   const forRequest = async (id) => (await db.all('Service')).find((s) => same(s.RequestID, id));
   async function confirm(requestId, hours) {
@@ -50,14 +53,14 @@ export function createImpact(ctx) {
     if (me.UserType !== 'Volunteer') throw forbidden('ສະເພາະອາສາສະໝັກເທົ່ານັ້ນ');
     const m = await mine(me); if (!m.canRequest) throw conflict(m.certificates[0]?.status === 'Pending' ? 'ທ່ານຂໍໃບຢັ້ງຢືນແລ້ວ ກະລຸນາລໍຖ້າຜູ້ດູແລ' : 'ຍັງບໍ່ມີຊົ່ວໂມງອາສາໃໝ່');
     await db.insert('Certificates', { UserID: me.ID, FullName: me.FullName, Code: '', Status: 'Pending', Jobs: 0, Hours: 0, FromDate: '', ToDate: '', RequestedAt: now(), IssuedAt: '', Note: '', Signer: '', SignerTitle: '' }, { check: (rows) => { if (rows.some((c) => same(c.UserID, me.ID) && c.Status === 'Pending')) throw conflict('ທ່ານຂໍໃບຢັ້ງຢືນແລ້ວ ກະລຸນາລໍຖ້າຜູ້ດູແລ'); } });
-    ctx.admin.alert({ title: 'ມີຄົນຂໍໃບຢັ້ງຢືນ', body: me.FullName, path: 'admin#/certificates' });
+    ctx.admin.alert({ title: 'ມີຄົນຂໍໃບຢັ້ງຢືນ', body: me.FullName, path: 'admin#/certificates', province: me.Province });
     return mine(me);
   }
   async function list() {
     const people = by(await db.all('Users'), 'ID'), out = [];
     for (const c of (await db.all('Certificates')).sort((a, b) => (b.Status === 'Pending') - (a.Status === 'Pending') || b.ID - a.ID)) {
       const pending = c.Status === 'Pending', js = pending ? await jobs(c.UserID) : [];
-      out.push({ ...certView(c), ...(pending && { name: people.get(String(c.UserID))?.FullName || c.FullName, org: orgOf(people.get(String(c.UserID))), hours: sum(js, (s) => s.Hours), list: js.map(jobView) }) });
+      out.push({ ...certView(c), province: people.get(String(c.UserID))?.Province || '', ...(pending && { name: people.get(String(c.UserID))?.FullName || c.FullName, org: orgOf(people.get(String(c.UserID))), hours: sum(js, (s) => s.Hours), list: js.map(jobView) }) });
     }
     return out;
   }
@@ -91,21 +94,31 @@ export function createImpact(ctx) {
   }
 
   // ---------- ລາຍງານປະຈຳເດືອນ ----------
-  async function report(m) {
+  async function report(m, p) {
     if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(m)) throw bad('ເດືອນບໍ່ຖືກຕ້ອງ');
-    const s = (await db.find('Stats', m)) || {}, sv = (await db.all('Service')).filter((x) => month(x.CompletedAt) === m), rt = (await db.all('Ratings')).filter((x) => month(x.CreatedAt) === m && x.Direction === 'toVolunteer');
-    const n = Object.fromEntries(COUNTS.map((k) => [k, Number(s[k]) || 0]));
+    const from = new Map((p ? await db.all('Users') : []).map((u) => [String(u.ID), u.Province])), of = (id) => !p || from.get(String(id)) === p;
+    const s = (await db.find('Stats', statKey(m, p))) || {}, sv = (await db.all('Service')).filter((x) => month(x.CompletedAt) === m && (!p || x.Province === p)), rt = (await db.all('Ratings')).filter((x) => month(x.CreatedAt) === m && x.Direction === 'toVolunteer' && of(x.RateeID));
+    const n = Object.fromEntries(COUNTS.map((k) => [k, Number(s[k]) || 0])), nt = (await db.all('Notices')).filter((x) => of(x.OrgID)), ids = new Set(nt.map((x) => String(x.ID)));
     return {
       month: m, requests: n.Created, online: n.Online, offline: n.Created - n.Online, cancelled: n.Cancelled, completed: sv.length, hours: sum(sv, (x) => x.Hours),
       helped: new Set(sv.map((x) => x.Who)).size, volunteers: new Set(sv.filter((x) => x.VolunteerID).map((x) => String(x.VolunteerID))).size,
-      newHelpers: n.NewHelpers, newVolunteers: n.NewVolunteers, newOrgs: n.NewOrgs, notices: (await db.all('Notices')).filter((x) => month(x.CreatedAt) === m).length, joins: (await db.all('Joins')).filter((x) => month(x.CreatedAt) === m).length, waitMinutes: n.Accepted ? Math.round(n.WaitMinutes / n.Accepted) : null, ratings: rt.length, rating: rt.length ? sum(rt, (x) => x.Stars / rt.length) : null
+      newHelpers: n.NewHelpers, newVolunteers: n.NewVolunteers, newOrgs: n.NewOrgs, notices: nt.filter((x) => month(x.CreatedAt) === m).length, joins: (await db.all('Joins')).filter((x) => month(x.CreatedAt) === m && ids.has(String(x.NoticeID))).length, waitMinutes: n.Accepted ? Math.round(n.WaitMinutes / n.Accepted) : null, ratings: rt.length, rating: rt.length ? sum(rt, (x) => x.Stars / rt.length) : null
     };
   }
-  async function reports(want) {
-    await bump({});
-    const cur = month(now()), months = new Set([cur, ...(await db.all('Stats')).map((s) => s.Month)]), list = [...months].sort().reverse();
+  /** ທຽບທຸກແຂວງໃນເດືອນດຽວ */
+  async function byProvince(m) {
+    const us = (await db.all('Users')).filter((u) => u.Status !== 'Deleted'), sv = (await db.all('Service')).filter((x) => month(x.CompletedAt) === m), staff = await db.all('Staff'), out = [];
+    for (const c of [...CODES, '']) {
+      const here = us.filter((u) => (u.Province || '') === c), did = sv.filter((x) => (x.Province || '') === c); if (!c && !here.length && !did.length) continue;
+      out.push({ code: c, helpers: here.filter((u) => u.UserType === 'Helper').length, volunteers: here.filter((u) => u.UserType === 'Volunteer').length, orgs: here.filter((u) => u.UserType === 'Org').length, requests: c ? Number((await db.find('Stats', statKey(m, c)))?.Created) || 0 : null, completed: did.length, hours: sum(did, (x) => x.Hours), staff: staff.filter((x) => x.Province === c && x.Status === 'Active').length });
+    }
+    return out;
+  }
+  async function reports(want, p) {
+    await bump({}, p);
+    const cur = month(now()), months = new Set([cur, ...(await db.all('Stats')).filter((s) => (s.Province || '') === (p || '')).map((s) => s.Month)]), list = [...months].sort().reverse();
     const m = want || cur, [y, mm] = m.split('-').map(Number), prev = mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, '0')}`;
-    return { months: list, current: cur, report: await report(m), previous: months.has(prev) ? await report(prev) : null, members: await ctx.users.stats() };
+    return { months: list, current: cur, province: p || '', report: await report(m, p), previous: months.has(prev) ? await report(prev, p) : null, members: await ctx.users.stats(p), provinces: p ? null : await byProvince(m) };
   }
 
   // ---------- ເຕືອນນັດໝາຍ ----------

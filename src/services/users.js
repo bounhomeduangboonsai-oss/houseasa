@@ -1,5 +1,6 @@
 import { bad, unauthorized, forbidden, tooMany, conflict } from '../lib/errors.js';
 import { hashPassword, verifyPassword } from '../lib/security.js';
+import { CODES } from '../../public/js/regions.js';
 import { same, text, oneOf, age, phone, intlPhone, imageUrl, samePhone } from '../lib/util.js';
 
 export const GENDERS = ['ຊາຍ', 'ຍິງ', 'ອື່ນໆ'];
@@ -28,6 +29,7 @@ export function createUsers(ctx) {
   const taken = (rows, name, exceptId) => { if (name && rows.some((x) => !same(x.ID, exceptId) && orgKey(orgOf(x)) === orgKey(name))) throw conflict('ອົງກອນນີ້ມີບັນຊີແລ້ວ. 1 ອົງກອນ ມີໄດ້ 1 ບັນຊີ. ຖ້າທ່ານເປັນຜູ້ຮັບຜິດຊອບ ກະລຸນາຕິດຕໍ່ຜູ້ດູແລໂຄງການ', 'org_taken'); };
   const isOrg = (u) => u.UserType === 'Org';                       // ຜູ້ຕາງໜ້າມີບັນຊີສ່ວນຕົວດ້ວຍເບີດຽວກັນໄດ້
   const docKind = (v, org) => { const t = oneOf(v, DOC_TYPES, 'ປະເພດເອກະສານ'); if ((t === CSO_DOC) !== !!org) throw bad(org ? 'ບັນຊີອົງກອນໃຊ້ໃບອະນຸຍາດອົງກອນ' : 'ໃບອະນຸຍາດໃຊ້ໄດ້ສະເພາະບັນຊີອົງກອນ'); return t; };
+  const area = (b) => ({ Province: oneOf(b?.province, CODES, 'ແຂວງ'), District: text(b?.district ?? '', 'ເມືອງ', { min: 0, max: 80 }) });
   function helpModes(v) {
     const list = Array.isArray(v) ? HELP_MODES.filter((m) => v.includes(m)) : [];
     if (!list.length) throw bad('ກະລຸນາເລືອກຮູບແບບການຊ່ວຍເຫຼືອຢ່າງໜ້ອຍ 1 ຢ່າງ');
@@ -40,11 +42,11 @@ export function createUsers(ctx) {
 
   /** ຄະແນນສະເລ່ຍຂອງທຸກຄົນ ແຍກຕາມບົດບາດ */
   async function ratingMap() {
-    const m = new Map();
-    for (const r of await db.all('Ratings')) {
-      const k = r.Direction + ':' + r.RateeID, c = m.get(k) || { sum: 0, count: 0 };
-      c.sum += Number(r.Stars) || 0; c.count++; m.set(k, c);
-    }
+    const m = await db.memo('ratings', 'Ratings', (rows) => {
+      const t = new Map();
+      for (const r of rows) { const k = r.Direction + ':' + r.RateeID, c = t.get(k) || { sum: 0, count: 0 }; c.sum += Number(r.Stars) || 0; c.count++; t.set(k, c); }
+      return t;
+    });
     return (u) => {
       const c = m.get((u.UserType === 'Volunteer' ? 'toVolunteer:' : 'toRequester:') + u.ID);
       return c ? { average: Math.round(c.sum / c.count * 10) / 10, count: c.count } : { average: 0, count: 0 };
@@ -53,14 +55,17 @@ export function createUsers(ctx) {
   /** ຮັບວຽກໄດ້ບໍ: ອາສາສະໝັກຕ້ອງຜ່ານການກວດເອກະສານກ່ອນ (ຜູ້ດູແລປິດກົດນີ້ໄດ້) */
   const strict = async () => (await ctx.content.settings()).VerifyVolunteers === 'yes';
   const mayHelp = async (u) => u.UserType === 'Volunteer' && (verified(u) || !(await strict()));
-  async function helpers(mode) { const all = !(await strict()); return (await db.all('Users')).filter((u) => u.UserType === 'Volunteer' && u.Status !== 'Suspended' && u.Status !== 'Deleted' && (all || verified(u))).filter((u, i, list) => {
+  async function helpers(mode, province) { const all = !(await strict()); return (await db.all('Users')).filter((u) => u.UserType === 'Volunteer' && u.Status !== 'Suspended' && u.Status !== 'Deleted' && (all || verified(u))).filter((u, i, list) => {
     // ແຈ້ງສະເພາະຄົນທີ່ຊ່ວຍຮູບແບບນີ້ໄດ້; ຖ້າບໍ່ມີໃຜເລີຍ ໃຫ້ແຈ້ງທຸກຄົນ
-    const fits = (x) => !modesOf(x).length || modesOf(x).includes(mode); return !mode || fits(u) || !list.some(fits); }).map((u) => u.ID); }
+    return !mode || modeFits(u, mode) || !list.some((x) => modeFits(x, mode)); }).filter((u, i, list) => {
+    // ອັອບລາຍ: ແຈ້ງຄົນໃນແຂວງດຽວກັນ (ລວມຄົນທີ່ຍັງບໍ່ໄດ້ໃສ່ແຂວງ); ຖ້າທັງແຂວງບໍ່ມີອາສາສະໝັກ ແຈ້ງທົ່ວປະເທດ
+    const near = (x) => !x.Province || x.Province === province; return mode === 'Online' || !province || near(u) || !list.some((x) => x.Province === province); }).map((u) => u.ID); }
+  const modeFits = (u, mode) => !modesOf(u).length || modesOf(u).includes(mode);
   async function profile(u) {
     return {
       id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
       userType: u.UserType, photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
-      rating: (await ratingMap())(u), accountType: u.AccountType === 'CSO' ? 'CSO' : 'Person', orgName: orgOf(u), canHelp: await mayHelp(u), hidePhone: u.HidePhone === 'yes', helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', documentNote: u.DocNote || '', helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
+      rating: (await ratingMap())(u), accountType: u.AccountType === 'CSO' ? 'CSO' : 'Person', orgName: orgOf(u), province: u.Province || '', district: u.District || '', canHelp: await mayHelp(u), hidePhone: u.HidePhone === 'yes', helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', documentNote: u.DocNote || '', helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
     };
   }
 
@@ -74,7 +79,7 @@ export function createUsers(ctx) {
   }
 
   async function register(body, ip) {
-    if (limiter.count('reg:' + ip) >= 60) throw tooMany();
+    if (limiter.count('reg:' + ip) >= 300) throw tooMany();
     const username = text(body?.username, 'ຊື່ຜູ້ໃຊ້', { min: 3, max: 40 });
     if (/\s/.test(username)) throw bad('ຊື່ຜູ້ໃຊ້ຕ້ອງບໍ່ມີຍະຫວ່າງ');
     const password = newPassword(body?.password);
@@ -85,7 +90,7 @@ export function createUsers(ctx) {
       Gender: org ? '' : oneOf(body?.gender, GENDERS, 'ເພດ'), Phone: ph, WhatsApp: phone(body?.whatsapp, 'ເບີ WhatsApp', false) || ph,
       UserType: org ? 'Org' : oneOf(body?.userType, ['Helper', 'Volunteer'], 'ປະເພດສະມາຊິກ'), AvgRating: 0, RatingCount: 0, CreatedAt: now(),
       PhotoURL: '', HelpedCount: 0, ReceivedHelpCount: 0, FcmTokens: '[]', WebPush: '[]', Status: 'Active',
-      ...acc, HelpModes: org ? '' : helpModes(body?.helpModes), DocType: '', DocID: '', DocStatus: '', DocNote: ''
+      ...acc, ...area(body), HelpModes: org ? '' : helpModes(body?.helpModes), DocType: '', DocID: '', DocStatus: '', DocNote: ''
     };
     const rules = await ctx.content.settings();
     const photo = image(body?.photo, 'ຮູບຂອງທ່ານ', !org && rules.RequirePhoto === 'yes');
@@ -110,8 +115,8 @@ export function createUsers(ctx) {
         await db.remove('Users', u.ID); throw e;
       }
     }
-    ctx.impact.count({ [org ? 'NewOrgs' : u.UserType === 'Volunteer' ? 'NewVolunteers' : 'NewHelpers']: 1 });
-    ctx.admin.alert({ title: doc ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${orgOf(u) || u.FullName} (${org ? 'ອົງກອນ' : u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members' });
+    ctx.impact.count({ [org ? 'NewOrgs' : u.UserType === 'Volunteer' ? 'NewVolunteers' : 'NewHelpers']: 1 }, u.Province);
+    ctx.admin.alert({ title: doc ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${orgOf(u) || u.FullName} (${org ? 'ອົງກອນ' : u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members', province: u.Province });
     return { token: issue(u), user: await profile(u) };
   }
 
@@ -120,7 +125,7 @@ export function createUsers(ctx) {
     if (!name || !pass) throw bad('ກະລຸນາປ້ອນຊື່ຜູ້ໃຊ້ ແລະ ລະຫັດຜ່ານ');
     if (name.length > 100 || pass.length > 200) throw bad('ຊື່ຜູ້ໃຊ້ ຫຼື ລະຫັດຜ່ານ ບໍ່ຖືກຕ້ອງ');
     const k1 = 'login:' + name + ':' + ip, k2 = 'login:' + name, k3 = 'loginip:' + ip;
-    if (limiter.count(k1) >= 10 || limiter.count(k2) >= 60 || limiter.count(k3) >= 100) throw tooMany('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອເກີນໄປ ກະລຸນາລໍຖ້າ 15 ນາທີ ແລ້ວລອງໃໝ່');
+    if (limiter.count(k1) >= 10 || limiter.count(k2) >= 60 || limiter.count(k3) >= 500) throw tooMany('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອເກີນໄປ ກະລຸນາລໍຖ້າ 15 ນາທີ ແລ້ວລອງໃໝ່');
     let u = (await db.all('Users')).find((x) => x.Status !== 'Deleted' && String(x.Username).trim().toLowerCase() === name);
     let v = { ok: false };
     try { v = await verifyPassword(pass, u ? u.Password : 's2$16384$AAAAAAAAAAAAAAAAAAAAAA$AA', cfg.legacyPepper); }
@@ -148,6 +153,7 @@ export function createUsers(ctx) {
     if (body.phone !== undefined) patch.Phone = phone(body.phone);
     if (body.whatsapp !== undefined) patch.WhatsApp = phone(body.whatsapp, 'ເບີ WhatsApp', false) || patch.Phone || me.Phone;
     if (body.helpModes !== undefined) patch.HelpModes = helpModes(body.helpModes);
+    if (body.province !== undefined) Object.assign(patch, area(body));
     if (body.orgName !== undefined && isOrg(me)) {
       const next = account({ accountType: 'CSO', orgName: body.orgName });
       if (next.OrgName !== orgOf(me)) {
@@ -176,7 +182,7 @@ export function createUsers(ctx) {
     const id = await files.saveDocument(buf, 'u' + me.ID);
     const u = await db.update('Users', me.ID, { DocType: type, DocID: id, DocStatus: 'Pending', DocNote: '' });
     await files.dropDocument(me.DocID).catch(() => {});
-    ctx.admin.alert({ title: 'ມີເອກະສານລໍຖ້າກວດ', body: orgOf(u) || u.FullName, path: 'admin#/members' });
+    ctx.admin.alert({ title: 'ມີເອກະສານລໍຖ້າກວດ', body: orgOf(u) || u.FullName, path: 'admin#/members', province: u.Province });
     return profile(u);
   }
 
@@ -208,13 +214,13 @@ export function createUsers(ctx) {
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (x) => same(x.UserID, id));
     await files.drop(u.PhotoURL).catch(() => {});
     await files.dropDocument(u.DocID).catch(() => {});
-    await db.update('Users', id, { Username: '', Password: '', FullName: 'ບັນຊີທີ່ລຶບແລ້ວ', Age: '', Gender: '', Phone: '', WhatsApp: '', PhotoURL: '', HelpModes: '', DocType: '', DocID: '', DocStatus: '', DocNote: '', FcmTokens: '[]', WebPush: '[]', UserType: 'Deleted', Status: 'Deleted', AccountType: '', OrgName: '', DeletedBy: deletedBy });
+    await db.update('Users', id, { Username: '', Password: '', FullName: 'ບັນຊີທີ່ລຶບແລ້ວ', Age: '', Gender: '', Phone: '', WhatsApp: '', PhotoURL: '', HelpModes: '', DocType: '', DocID: '', DocStatus: '', DocNote: '', FcmTokens: '[]', WebPush: '[]', UserType: 'Deleted', Status: 'Deleted', AccountType: '', OrgName: '', District: '', DeletedBy: deletedBy });
     events.kick(id); events.toVolunteers({ type: 'requests' }); events.toAll({ type: 'posts' });
   }
   async function deleteMe(me, body) { await checkPassword(me, body?.password); await erase(me.ID, 'self'); }
 
-  async function stats() {
-    const us = (await db.all('Users')).filter((u) => u.Status !== 'Deleted');
+  async function stats(province) {
+    const us = (await db.all('Users')).filter((u) => u.Status !== 'Deleted' && (!province || u.Province === province));
     const n = (t) => us.filter((u) => u.UserType === t).length;
     return { orgs: n('Org'), helpers: n('Helper'), volunteers: n('Volunteer'), total: us.length, helped: us.reduce((s, u) => s + (Number(u.HelpedCount) || 0), 0) };
   }

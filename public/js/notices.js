@@ -1,5 +1,6 @@
 // ປະກາດຂອງອົງກອນ: ລາຍການ, ລາຍລະອຽດ, ສ້າງ/ແກ້ໄຂ, ສະໝັກເຂົ້າຮ່ວມ
-import { html, icon, $, linkify, ago, dayText, laoToday, toast, ask, busy, avatar, field, choice, empty, shrinkImage, store } from './lib.js';
+import { html, icon, $, linkify, ago, dayText, laoToday, toast, ask, busy, avatar, field, choice, empty, shrinkImage, select } from './lib.js';
+import { PROVINCES, provinceName } from './regions.js';
 import { isNative } from './push.js';
 
 export const KINDS = [['Volunteer', 'ຮັບສະໝັກອາສາສະໝັກ'], ['Activity', 'ກິດຈະກຳ'], ['Meeting', 'ກອງປະຊຸມ'], ['Training', 'ຝຶກອົບຮົມ'], ['Support', 'ຊ່ວຍເຫຼືອງົບປະມານ ຫຼື ອຸປະກອນ'], ['Other', 'ອື່ນໆ']];
@@ -9,21 +10,21 @@ const dates = (n) => n.startDate && `${dayText(n.startDate)}${n.startTime && ' '
 const state = (n) => (n.status === 'Hidden' ? 'ຖືກຜູ້ດູແລເຊື່ອງ' : n.status === 'Closed' ? 'ປິດແລ້ວ' : n.past ? 'ຜ່ານໄປແລ້ວ' : n.late ? 'ປິດຮັບສະໝັກແລ້ວ' : n.full ? 'ຄົນເຕັມແລ້ວ' : '');
 const people = (n) => n.joinable && (n.seats ? `ສະໝັກແລ້ວ ${n.count} ຈາກ ${n.seats} ຄົນ` : `ສະໝັກແລ້ວ ${n.count} ຄົນ`);
 export const noticeCard = (n) => html`<li><a class="card notice" id="n-${n.id}" href="#/notice/${n.id}">${n.images[0] && html`<img class="cover" src="${n.images[0]}" alt="" loading="lazy">`}
-  <span class="kind">${kindName(n.kind)}</span><strong>${n.title}</strong><span class="soft">${n.org.name}</span>
+  <span class="kind">${kindName(n.kind)}</span><strong>${n.title}</strong><span class="soft">${n.org.name}, ${n.province ? provinceName(n.province) : 'ທົ່ວປະເທດ'}</span>
   ${dates(n) && html`<span>${icon('clock')}${dates(n)}</span>`}${n.place && html`<span>${icon('map')}${n.place}</span>`}
   <span class="soft">${[n.joined && 'ທ່ານສະໝັກແລ້ວ', state(n), n.mine && people(n)].filter(Boolean).join('. ') || ago(n.createdAt)}</span></a></li>`;
 
 export function createNoticeViews({ S, api, go, back, render, REASONS }) {
   const org = () => S.me?.accountType === 'CSO';
-  let filter = '';
-  const listHtml = (all) => { const l = all.filter((n) => !filter || n.kind === filter); return l.length ? html`<p class="soft" role="status">${l.length} ປະກາດ</p><ul class="list">${l.map(noticeCard)}</ul>` : empty('news', 'ຍັງບໍ່ມີປະກາດ', filter ? 'ລອງເລືອກປະເພດອື່ນ.' : 'ເມື່ອອົງກອນລົງປະກາດ ມັນຈະຂຶ້ນຢູ່ນີ້.'); };
+  let filter = '', area = '';
+  const listHtml = (all) => { const l = all.filter((n) => (!filter || n.kind === filter) && (!area || !n.province || n.province === area)); return l.length ? html`<p class="soft" role="status">${l.length} ປະກາດ</p><ul class="list">${l.map(noticeCard)}</ul>` : empty('news', 'ຍັງບໍ່ມີປະກາດ', filter ? 'ລອງເລືອກປະເພດອື່ນ.' : 'ເມື່ອອົງກອນລົງປະກາດ ມັນຈະຂຶ້ນຢູ່ນີ້.'); };
   const form = (n = {}) => {
     const v = (k) => n[k] ?? '', file = (f, i) => html`<label class="tick"><input type="checkbox" name="keepFile" value="${i}" checked><span>ເກັບ ${f.name}</span></label>`;
     return html`<form class="stack" data-form="notice" data-id="${n.id || ''}">
       ${choice('kind', 'ປະເພດປະກາດ', KINDS, n.kind)}${field('title', 'ຫົວຂໍ້', { value: v('title'), maxlength: 150 })}
       ${field('content', 'ລາຍລະອຽດ', { type: 'textarea', rows: 7, maxlength: 5000, value: v('content'), hint: 'ເຊັ່ນ ຈຸດປະສົງ, ໃຜເຂົ້າຮ່ວມໄດ້, ຕ້ອງກຽມຫຍັງ, ມີຄ່າເດີນທາງບໍ່, ສະຖານທີ່ໃຊ້ລໍ້ເລື່ອນໄດ້ບໍ່' })}
       <fieldset class="place"><legend>ວັນ ແລະ ເວລາ</legend><div class="pair">${field('startDate', 'ວັນທີເລີ່ມ', { type: 'date', value: v('startDate'), required: false })}${field('startTime', 'ເວລາ', { type: 'time', value: v('startTime'), required: false })}</div><div class="pair">${field('endDate', 'ວັນທີສິ້ນສຸດ', { type: 'date', value: v('endDate'), required: false })}${field('deadline', 'ປິດຮັບສະໝັກ', { type: 'date', value: v('deadline'), required: false })}</div></fieldset>
-      <fieldset class="place"><legend>ສະຖານທີ່</legend>${field('place', 'ຊື່ສະຖານທີ່', { value: v('place'), maxlength: 200, required: false, hint: 'ຖ້າເປັນອອນລາຍ ໃຫ້ຂຽນວ່າ ອອນລາຍ' })}${field('mapUrl', 'ລິ້ງແຜນທີ່', { type: 'url', value: v('mapUrl'), required: false, placeholder: 'https://maps.app.goo.gl/…' })}<button type="button" class="btn small" data-do="locate" data-for="f-mapUrl">${icon('locate')}ໃຊ້ຕຳແໜ່ງປັດຈຸບັນ</button></fieldset>
+      <fieldset class="place"><legend>ສະຖານທີ່</legend>${select('province', 'ປະກາດນີ້ສຳລັບ', [['', 'ທົ່ວປະເທດ'], ...PROVINCES], n.id ? v('province') : S.me.province, { required: false, hint: 'ແຈ້ງເຕືອນສະເພາະສະມາຊິກໃນແຂວງທີ່ເລືອກ' })}${field('place', 'ຊື່ສະຖານທີ່', { value: v('place'), maxlength: 200, required: false, hint: 'ຖ້າເປັນອອນລາຍ ໃຫ້ຂຽນວ່າ ອອນລາຍ' })}${field('mapUrl', 'ລິ້ງແຜນທີ່', { type: 'url', value: v('mapUrl'), required: false, placeholder: 'https://maps.app.goo.gl/…' })}<button type="button" class="btn small" data-do="locate" data-for="f-mapUrl">${icon('locate')}ໃຊ້ຕຳແໜ່ງປັດຈຸບັນ</button></fieldset>
       <fieldset class="place"><legend>ຮູບພາບ ແລະ ເອກະສານ</legend>
         ${n.images?.length > 0 && html`<div class="keep">${n.images.map((u, i) => html`<label class="tick"><input type="checkbox" name="keepImage" value="${i}" checked><span>ເກັບຮູບທີ ${i + 1}</span><img class="thumb" src="${u}" alt=""></label>`)}</div>`}
         ${field('images', n.images?.length ? 'ເພີ່ມຮູບ' : 'ຮູບພາບ', { type: 'file', accept: 'image/*', multiple: true, required: false, hint: 'ສູງສຸດ 4 ຮູບ' })}${field('imageAlt', 'ບັນຍາຍຮູບ ສຳລັບຄົນຕາບອດ', { value: v('imageAlt'), maxlength: 500, required: false, hint: 'ບອກວ່າໃນຮູບມີຫຍັງ ແລະ ມີຂໍ້ຄວາມຫຍັງ' })}
@@ -38,7 +39,7 @@ export function createNoticeViews({ S, api, go, back, render, REASONS }) {
       const tabs = S.me && [['', 'ທັງໝົດ'], ['mine', org() ? 'ຂອງພວກເຮົາ' : 'ທີ່ຂ້ອຍສະໝັກ']];
       return { title: 'ປະກາດ', live: ['notices'], notices: all, body: html`${!S.me && back('#/login', 'ເຂົ້າສູ່ລະບົບ')}<div class="head"><h1 tabindex="-1">ປະກາດຈາກອົງກອນ</h1>${org() && S.me.documentStatus === 'Verified' && html`<a class="btn primary small" href="#/post-notice">${icon('plus')}ລົງປະກາດ</a>`}</div>
         ${tabs && html`<nav class="tabs" aria-label="ປະເພດລາຍການ">${tabs.map(([t, l]) => html`<a href="#/notices${t && '/' + t}" id="nt-${t || 'all'}"${t === (mine ? 'mine' : '') && html` aria-current="page"`}>${l}</a>`)}</nav>`}
-        <div class="field"><label for="kindFilter">ສະແດງ</label><select id="kindFilter"><option value="">ທຸກປະເພດ</option>${KINDS.map(([k, l]) => html`<option value="${k}"${k === filter && html` selected`}>${l}</option>`)}</select></div><div id="noticeList">${listHtml(all)}</div>` };
+        <div class="field"><label for="kindFilter">ສະແດງ</label><select id="kindFilter"><option value="">ທຸກປະເພດ</option>${KINDS.map(([k, l]) => html`<option value="${k}"${k === filter && html` selected`}>${l}</option>`)}</select></div>${select('areaFilter', 'ແຂວງ', [['', 'ທຸກແຂວງ'], ...PROVINCES], area, { required: false, id: 'areaFilter' })}<div id="noticeList">${listHtml(all)}</div>` };
     },
     async notice(id) {
       const n = await api('GET', '/notices/' + id), st = state(n), link = location.origin + '/#/notice/' + n.id;
@@ -46,7 +47,7 @@ export function createNoticeViews({ S, api, go, back, render, REASONS }) {
       return { title: n.title, live: ['notices'], notice: n, attendees: att, body: html`${back('#/notices' + (n.mine ? '/mine' : ''), 'ປະກາດ')}<p class="kind">${kindName(n.kind)}</p><h1 tabindex="-1">${n.title}</h1>
         <div class="person">${avatar(n.org.photoUrl)}<div><strong>${n.org.name}</strong>${n.org.verified && html`<span class="idok">${icon('shield')}ອົງກອນຢືນຢັນແລ້ວ</span>`}<span class="soft">${ago(n.createdAt)}</span></div></div>
         ${st && html`<p class="quietbox"><strong>${st}</strong>${n.note && html`. ເຫດຜົນ: ${n.note}`}</p>`}${n.mine && !n.live && n.status !== 'Hidden' && html`<p class="quietbox">ຄົນອື່ນຍັງບໍ່ເຫັນປະກາດນີ້ ຈົນກວ່າອົງກອນຈະຜ່ານການກວດເອກະສານ.</p>`}
-        <dl class="facts">${dates(n) && html`<div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${dates(n)}</dd></div>`}${(n.place || n.mapUrl) && html`<div><dt>${icon('map')}ສະຖານທີ່</dt><dd>${n.place || 'ເບິ່ງໃນແຜນທີ່'}${n.mapUrl && html` <a class="map" href="${n.mapUrl}" target="_blank" rel="noopener noreferrer">ເປີດແຜນທີ່</a>`}</dd></div>`}${n.deadline && html`<div><dt>${icon('info')}ປິດຮັບສະໝັກ</dt><dd>${dayText(n.deadline)}</dd></div>`}${people(n) && html`<div><dt>${icon('users')}ຜູ້ສະໝັກ</dt><dd>${people(n)}</dd></div>`}</dl>
+        <dl class="facts">${dates(n) && html`<div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${dates(n)}</dd></div>`}<div><dt>${icon('map')}ພື້ນທີ່</dt><dd>${n.province ? provinceName(n.province) : 'ທົ່ວປະເທດ'}</dd></div>${(n.place || n.mapUrl) && html`<div><dt>${icon('map')}ສະຖານທີ່</dt><dd>${n.place || 'ເບິ່ງໃນແຜນທີ່'}${n.mapUrl && html` <a class="map" href="${n.mapUrl}" target="_blank" rel="noopener noreferrer">ເປີດແຜນທີ່</a>`}</dd></div>`}${n.deadline && html`<div><dt>${icon('info')}ປິດຮັບສະໝັກ</dt><dd>${dayText(n.deadline)}</dd></div>`}${people(n) && html`<div><dt>${icon('users')}ຜູ້ສະໝັກ</dt><dd>${people(n)}</dd></div>`}</dl>
         <h2>ລາຍລະອຽດ</h2><p class="pre">${linkify(n.content)}</p>
         ${n.images.length > 0 && html`<div class="shots">${n.images.map((u, i) => html`<img src="${u}" loading="lazy" alt="${i ? `ຮູບທີ ${i + 1} ຂອງ ${n.title}` : n.imageAlt || 'ຮູບປະກອບ ' + n.title}">`)}</div>`}
         ${n.files.length > 0 && html`<h2>ເອກະສານແນບ</h2><ul class="menu">${n.files.map((f) => html`<li>${isNative() ? html`<button type="button" data-do="file" data-url="${f.url}" data-name="${f.name}">${icon('download')}<span>${f.name}</span></button>` : html`<a href="${f.url}" download="${f.name}">${icon('download')}<span>${f.name}</span></a>`}</li>`)}</ul>`}
@@ -107,6 +108,6 @@ export function createNoticeViews({ S, api, go, back, render, REASONS }) {
       a.href = URL.createObjectURL(new Blob(['\ufeff' + [['ຊື່', 'ເບີໂທ', 'ຂໍ້ຄວາມ', 'ສະໝັກເມື່ອ'], ...page().attendees.map((x) => [x.name, x.phone, x.message, x.createdAt])].map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = `houseasa-notice-${page().notice.id}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
   });
-  const onFilter = (e, page) => { filter = e.target.value; $('#noticeList').innerHTML = html`${listHtml(page.notices)}`; };
+  const onFilter = (e, page) => { if (e.target.id === 'areaFilter') area = e.target.value; else filter = e.target.value; $('#noticeList').innerHTML = html`${listHtml(page.notices)}`; };
   return { views, forms, actions, orgHome, onFilter };
 }

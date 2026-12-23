@@ -6,7 +6,7 @@ export async function seed({ db, now }) {
   const t = (minAgo) => now(new Date(Date.now() - minAgo * 60000));
   const day = (n) => now(new Date(Date.now() + n * 86400000)).slice(0, 10);
   const user = (Username, FullName, Age, Gender, UserType, Phone, HelpedCount = 0, ReceivedHelpCount = 0) => db.insert('Users', {
-    Username, Password, FullName, Age, Gender, Phone, WhatsApp: Phone, UserType, CreatedAt: t(60000), PhotoURL: '', HelpedCount, ReceivedHelpCount, FcmTokens: '[]', WebPush: '[]', Status: 'Active', HelpModes: 'Online,Offline', DocType: 'ບັດປະຈຳຕົວ', DocID: '', DocStatus: 'Verified', DocNote: ''
+    Username, Password, FullName, Age, Gender, Phone, WhatsApp: Phone, UserType, CreatedAt: t(60000), PhotoURL: '', HelpedCount, ReceivedHelpCount, FcmTokens: '[]', WebPush: '[]', Status: 'Active', Province: 'VT', District: 'ສີສັດຕະນາກ', HelpModes: 'Online,Offline', DocType: 'ບັດປະຈຳຕົວ', DocID: '', DocStatus: 'Verified', DocNote: ''
   });
   const v1 = await user('volunteer', 'ສົມພອນ ແກ້ວມະນີ', 29, 'ຊາຍ', 'Volunteer', '020 0000 0001', 14);
   const h1 = await user('helper', 'ບົວຄຳ ສີສະຫວາດ', 67, 'ຍິງ', 'Helper', '020 0000 0002', 0, 5);
@@ -14,7 +14,7 @@ export async function seed({ db, now }) {
   const h2 = await user('khamla', 'ຄຳຫຼ້າ ວົງໄຊ', 58, 'ຊາຍ', 'Helper', '020 0000 0004', 0, 2);
   const h3 = await user('dao', 'ດາວ ອິນທະວົງ', 24, 'ຍິງ', 'Helper', '020 0000 0005', 0, 1);
   const req = (u, Topic, Details, OriginName, DestName, d, Time, ago, extra = {}) => db.insert('Requests', {
-    RequesterID: u.ID, RequesterName: u.FullName, Age: u.Age, Gender: u.Gender, Topic, Details, OriginName, OriginLocation: '', DestName, DestLocation: '', Date: day(d), Time,
+    Province: 'VT', District: 'ສີສັດຕະນາກ', RequesterID: u.ID, RequesterName: u.FullName, Age: u.Age, Gender: u.Gender, Topic, Details, OriginName, OriginLocation: '', DestName, DestLocation: '', Date: day(d), Time,
     Status: 'Pending', VolunteerID: '', VolunteerName: '', CreatedAt: t(ago), UpdatedAt: t(ago), AcceptedAt: '', CompletedAt: '', CancelledAt: '', ReleasedCount: 0, ...extra
   });
   await req(h1, 'ຂໍລົດໄປໂຮງໝໍ', 'ນັດກວດຕາຕອນເຊົ້າ. ຂ້ອຍເບິ່ງບໍ່ຄ່ອຍເຫັນ ຕ້ອງການຄົນພາຍ່າງເຂົ້າຕຶກ.', 'ບ້ານໂພນທັນ', 'ໂຮງໝໍມິດຕະພາບ', 1, '08:00', 95, { Status: 'Accepted', VolunteerID: v1.ID, VolunteerName: v1.FullName, AcceptedAt: t(40), UpdatedAt: t(40) });

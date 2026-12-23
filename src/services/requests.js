@@ -1,5 +1,6 @@
 import { bad, forbidden, notFound, conflict, tooMany } from '../lib/errors.js';
-import { same, by, text, oneOf, age, httpUrl, imageUrl, intlPhone } from '../lib/util.js';
+import { CODES } from '../../public/js/regions.js';
+import { same, text, oneOf, age, httpUrl, imageUrl, intlPhone } from '../lib/util.js';
 import { hoursOf } from './impact.js';
 import { GENDERS, HELP_MODES, modesOf, orgOf, verified } from './users.js';
 
@@ -12,14 +13,15 @@ export function createRequests(ctx) {
   const path = (id) => '#/request/' + id;
 
   async function present(rows) {
-    const people = by(await db.all('Users'), 'ID'), rate = await users.ratingMap();
+    const rate = await users.ratingMap(), people = new Map();
+    for (const r of rows) for (const id of [r.RequesterID, r.VolunteerID]) if (id && !people.has(String(id))) people.set(String(id), await db.find('Users', id));
     const person = (id, name) => {
       if (!id) return null;
       const u = people.get(String(id));
       return { name: name || u?.FullName || '', photoUrl: imageUrl(u?.PhotoURL), org: orgOf(u), verified: verified(u), helpModes: modesOf(u), rating: u ? rate(u) : { average: 0, count: 0 } };
     };
     return rows.map((r) => ({
-      id: r.ID, status: st(r), topic: r.Topic, details: r.Details, mode: modeOf(r), voice: !!r.VoiceID, age: r.Age, gender: r.Gender,
+      id: r.ID, status: st(r), topic: r.Topic, details: r.Details, mode: modeOf(r), province: r.Province || '', district: r.District || '', voice: !!r.VoiceID, age: r.Age, gender: r.Gender,
       origin: { name: r.OriginName, url: httpUrl(r.OriginLocation) }, dest: { name: r.DestName, url: httpUrl(r.DestLocation) },
       date: String(r.Date || ''), time: String(r.Time || '').slice(0, 5), createdAt: r.CreatedAt, updatedAt: r.UpdatedAt || r.CreatedAt,
       acceptedAt: r.AcceptedAt || '', completedAt: r.CompletedAt || '', cancelledAt: r.CancelledAt || '',
@@ -31,7 +33,7 @@ export function createRequests(ctx) {
   const volunteerOnly = (me) => { if (me.UserType !== 'Volunteer') throw forbidden('ສະເພາະອາສາສະໝັກເທົ່ານັ້ນ'); };
   /** ຂໍ້ມູນຜູ້ຂໍ (ທີ່ຢູ່, ເບີໂທ) ໃຫ້ສະເພາະອາສາສະໝັກທີ່ຢືນຢັນຕົວຕົນແລ້ວ */
   const helperOnly = async (me) => { volunteerOnly(me); if (!(await users.mayHelp(me))) throw forbidden('ທ່ານຈະເບິ່ງ ແລະ ຮັບຄຳຂໍໄດ້ ຫຼັງຈາກຜູ້ດູແລກວດເອກະສານຂອງທ່ານແລ້ວ', 'unverified'); };
-  const callHelpers = async (msg, mode, exceptId) => { const ids = (await users.helpers(mode)).filter((x) => !same(x, exceptId)); for (const x of ids) events.toUser(x, { ...msg, type: 'notice', sound: true }); background(push.toUsers(ids, msg)); };
+  const callHelpers = async (msg, mode, province, exceptId) => { const ids = (await users.helpers(mode, province)).filter((x) => !same(x, exceptId)); for (const x of ids) events.toUser(x, { ...msg, type: 'notice', sound: true }); background(push.toUsers(ids, msg)); };
   const changed = (r) => {
     events.toVolunteers({ type: 'requests' });
     for (const id of new Set([r.RequesterID, r.VolunteerID])) if (id) events.toUser(id, { type: 'mine', id: r.ID });
@@ -43,10 +45,11 @@ export function createRequests(ctx) {
 
   async function pending(me) {
     await helperOnly(me);
-    const can = modesOf(me), fits = (r) => !can.length || can.includes(modeOf(r));   // ຮູບແບບທີ່ຊ່ວຍໄດ້ຂຶ້ນກ່ອນ
+    const can = modesOf(me), near = (r) => modeOf(r) === 'Online' || !me.Province || !r.Province || r.Province === me.Province;
+    const fits = (r) => (near(r) ? 2 : 0) + (!can.length || can.includes(modeOf(r)) ? 1 : 0);   // ໃກ້ ແລະ ຮູບແບບທີ່ຊ່ວຍໄດ້ຂຶ້ນກ່ອນ
     const rows = (await db.all('Requests')).filter((r) => st(r) === 'pending')
-      .sort((a, b) => fits(b) - fits(a) || String(b.UpdatedAt || b.CreatedAt).localeCompare(String(a.UpdatedAt || a.CreatedAt)));
-    return present(rows);
+      .sort((a, b) => fits(b) - fits(a) || String(b.UpdatedAt || b.CreatedAt).localeCompare(String(a.UpdatedAt || a.CreatedAt))).slice(0, 100);
+    return (await present(rows)).map((o, i) => ({ ...o, near: near(rows[i]) }));
   }
   const active = async (me) => { const n = await ctx.chat.unread(me); return (await present((await db.all('Requests'))
     .filter((r) => mine(r, me) && ['pending', 'accepted'].includes(st(r))).sort((a, b) => when(a).localeCompare(when(b))))).map((r) => ({ ...r, unread: n[r.id] || 0 })); };
@@ -84,8 +87,9 @@ export function createRequests(ctx) {
     if (me.UserType !== 'Helper') throw forbidden(me.UserType === 'Org' ? 'ບັນຊີອົງກອນໃຊ້ “ປະກາດ” ແທນການສົ່ງຄຳຂໍ' : 'ບັນຊີອາສາສະໝັກສົ່ງຄຳຂໍບໍ່ໄດ້');
     const mode = oneOf(b?.mode ?? 'Offline', HELP_MODES, 'ຮູບແບບການຊ່ວຍເຫຼືອ'), voice = b?.voice ? files.fromBase64(b.voice, 'audio', 'ສຽງ') : null;
     const need = voice || mode === 'Online' ? 0 : 1;                 // ມີສຽງ ຫຼື ຊ່ວຍທາງອອນລາຍ: ບໍ່ບັງຄັບສະຖານທີ່
+    const Province = b?.province || mode === 'Offline' ? oneOf(b?.province || me.Province, CODES, 'ແຂວງ') : me.Province || '';
     const rec = {
-      RequesterID: me.ID, RequesterName: text(b?.fullName, 'ຊື່', { max: 100 }), Age: age(b?.age), Gender: oneOf(b?.gender, GENDERS, 'ເພດ'),
+      Province, District: text(b?.district ?? me.District ?? '', 'ເມືອງ', { min: 0, max: 80 }), RequesterID: me.ID, RequesterName: text(b?.fullName, 'ຊື່', { max: 100 }), Age: age(b?.age), Gender: oneOf(b?.gender, GENDERS, 'ເພດ'),
       Topic: text(b?.topic ?? '', 'ຫົວຂໍ້', { min: voice ? 0 : 1, max: 120 }) || 'ຂໍຄວາມຊ່ວຍເຫຼືອ (ສຽງ)', Details: text(b?.details ?? '', 'ລາຍລະອຽດ', { min: voice ? 0 : 1, max: 1500, multiline: true }), HelpMode: mode, VoiceID: '',
       OriginName: text(b?.originName ?? '', 'ຕົ້ນທາງ', { min: need, max: 200 }), OriginLocation: link(b?.originUrl, 'ຕົ້ນທາງ'),
       DestName: text(b?.destName ?? '', 'ປາຍທາງ', { min: need, max: 200 }), DestLocation: link(b?.destUrl, 'ປາຍທາງ'),
@@ -103,9 +107,9 @@ export function createRequests(ctx) {
     if (voice) rec.VoiceID = await files.saveDocument(voice, 'u' + me.ID, 'audio');
     let r;
     try { r = await db.insert('Requests', rec, { floor }); } catch (e) { await files.dropDocument(rec.VoiceID).catch(() => {}); throw e; }
-    changed(r); ctx.impact.count({ Created: 1, Online: mode === 'Online' ? 1 : 0 });
+    changed(r); ctx.impact.count({ Created: 1, Online: mode === 'Online' ? 1 : 0 }, r.Province);
     const msg = { type: 'request', title: 'ມີຄຳຂໍໃໝ່', body: `${r.RequesterName} ຕ້ອງການ: ${r.Topic}`, path: path(r.ID) };
-    await callHelpers(msg, rec.HelpMode);
+    await callHelpers(msg, rec.HelpMode, rec.Province);
     return get(me, r.ID);
   }
   function link(v, label) {
@@ -125,7 +129,7 @@ export function createRequests(ctx) {
       if (same(x.RequesterID, me.ID)) throw forbidden('ທ່ານຮັບຄຳຂໍຂອງຕົນເອງບໍ່ໄດ້');
       return { Status: 'Accepted', VolunteerID: me.ID, VolunteerName: me.FullName, AcceptedAt: now(), UpdatedAt: now(), RemindedAt: '' };
     });
-    ctx.impact.count({ Accepted: 1, WaitMinutes: Math.max(0, Math.round(ctx.impact.minutes(r.CreatedAt, r.AcceptedAt))) });
+    ctx.impact.count({ Accepted: 1, WaitMinutes: Math.max(0, Math.round(ctx.impact.minutes(r.CreatedAt, r.AcceptedAt))) }, r.Province);
     changed(r); tell(r.RequesterID, 'ມີອາສາສະໝັກຮັບແລ້ວ', `${me.FullName} ຈະຊ່ວຍ: ${r.Topic}`, r);
     return get(me, id);
   }
@@ -137,7 +141,7 @@ export function createRequests(ctx) {
     });
     changed(r); events.toUser(me.ID, { type: 'mine', id: r.ID });
     tell(r.RequesterID, 'ກຳລັງຫາອາສາສະໝັກຄົນໃໝ່', `ອາສາສະໝັກຄົນເກົ່າຄືນຄຳຂໍ “${r.Topic}”`, r);
-    await callHelpers({ type: 'request', title: 'ຄຳຂໍຕ້ອງການອາສາສະໝັກຄົນໃໝ່', body: r.Topic, path: path(r.ID) }, modeOf(r), me.ID);
+    await callHelpers({ type: 'request', title: 'ຄຳຂໍຕ້ອງການອາສາສະໝັກຄົນໃໝ່', body: r.Topic, path: path(r.ID) }, modeOf(r), r.Province, me.ID);
   }
   async function cancel(id, me /* null = ຜູ້ດູແລ */) {
     const r = await change(id, (x) => {
@@ -145,7 +149,7 @@ export function createRequests(ctx) {
       if (!['pending', 'accepted'].includes(st(x))) throw conflict('ຍົກເລີກບໍ່ໄດ້ ເພາະສະຖານະແມ່ນ “' + LABEL[st(x)] + '”');
       return { Status: 'Cancelled', CancelledAt: now(), UpdatedAt: now() };
     });
-    changed(r); ctx.impact.count({ Cancelled: 1 });
+    changed(r); ctx.impact.count({ Cancelled: 1 }, r.Province);
     const who = me ? 'ຜູ້ຂໍ' : 'ຜູ້ດູແລລະບົບ';
     if (r.VolunteerID) tell(r.VolunteerID, 'ຄຳຂໍຖືກຍົກເລີກ', `“${r.Topic}” ຖືກຍົກເລີກໂດຍ${who}`, r);
     if (!me) tell(r.RequesterID, 'ຄຳຂໍຖືກຍົກເລີກ', `“${r.Topic}” ຖືກຍົກເລີກໂດຍ${who}`, r);

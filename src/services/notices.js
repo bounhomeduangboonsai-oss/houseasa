@@ -1,5 +1,6 @@
 // ປະກາດຂອງອົງກອນ: ຮັບອາສາສະໝັກ, ກິດຈະກຳ, ກອງປະຊຸມ, ຝຶກອົບຮົມ, ງົບປະມານ/ອຸປະກອນ ... ແລະ ການສະໝັກເຂົ້າຮ່ວມ
 import { bad, conflict, forbidden, notFound, tooMany } from '../lib/errors.js';
+import { CODES } from '../../public/js/regions.js';
 import { same, by, text, oneOf, phone, httpUrl, imageUrl, intlPhone, parseList } from '../lib/util.js';
 import { orgOf, verified } from './users.js';
 
@@ -16,15 +17,16 @@ export function createNotices(ctx) {
   const visible = (n, org) => n.Status !== 'Hidden' && active(org) && verified(org);
 
   async function present(rows, me) {
-    const people = by(await db.all('Users'), 'ID'), joins = await db.all('Joins');
+    const joins = await db.memo('joins', 'Joins', (all) => Map.groupBy(all, (j) => String(j.NoticeID))), people = new Map();
+    for (const n of rows) if (!people.has(String(n.OrgID))) people.set(String(n.OrgID), await db.find('Users', n.OrgID));
     return rows.map((n) => {
-      const org = people.get(String(n.OrgID)), js = joins.filter((j) => same(j.NoticeID, n.ID)), over = past(n), late = !!n.Deadline && n.Deadline < today(), seats = Number(n.Seats) || 0;
+      const org = people.get(String(n.OrgID)), js = joins.get(String(n.ID)) || [], over = past(n), late = !!n.Deadline && n.Deadline < today(), seats = Number(n.Seats) || 0;
       return {
-        id: n.ID, kind: n.Kind, title: n.Title, content: n.Content, place: n.Place, mapUrl: httpUrl(n.MapURL), startDate: n.StartDate, startTime: n.StartTime, endDate: n.EndDate, deadline: n.Deadline,
+        id: n.ID, kind: n.Kind, province: n.Province || '', near: !n.Province || !me?.Province || n.Province === me.Province, title: n.Title, content: n.Content, place: n.Place, mapUrl: httpUrl(n.MapURL), startDate: n.StartDate, startTime: n.StartTime, endDate: n.EndDate, deadline: n.Deadline,
         seats, phone: n.Phone, tel: n.Phone ? '+' + intlPhone(n.Phone) : '', whatsapp: n.WhatsApp ? intlPhone(n.WhatsApp) : '', email: n.Email, link: httpUrl(n.LinkURL), images: parseList(n.Images).filter((u) => imageUrl(u)), imageAlt: n.ImageAlt, files: parseList(n.Files),
         joinable: n.Joinable === 'yes', status: n.Status, note: n.Note || '', past: over, count: js.length, createdAt: n.CreatedAt, updatedAt: n.UpdatedAt,
         canJoin: n.Joinable === 'yes' && n.Status === 'Open' && !over && !late && (!seats || js.length < seats), full: !!seats && js.length >= seats, late,
-        joined: !!me && js.some((j) => same(j.UserID, me.ID)), mine: !!me && same(n.OrgID, me.ID), live: visible(n, org), org: { name: orgOf(org) || 'ບັນຊີທີ່ລຶບແລ້ວ', photoUrl: imageUrl(org?.PhotoURL), verified: verified(org) }
+        joined: !!me && js.some((j) => same(j.UserID, me.ID)), mine: !!me && same(n.OrgID, me.ID), live: visible(n, org), orgProvince: org?.Province || '', org: { name: orgOf(org) || 'ບັນຊີທີ່ລຶບແລ້ວ', photoUrl: imageUrl(org?.PhotoURL), verified: verified(org) }
       };
     });
   }
@@ -51,7 +53,7 @@ export function createNotices(ctx) {
     for (const u of [...images, ...docs.map((f) => f?.url)]) if (!(await files.owned(u, 'u' + me.ID))) throw bad('ໄຟລ໌ບໍ່ຖືກຕ້ອງ ກະລຸນາແນບໃໝ່');
     const r = {
       Kind: oneOf(b?.kind, Object.keys(KINDS), 'ປະເພດປະກາດ'), Title: text(b?.title, 'ຫົວຂໍ້', { max: 150 }), Content: text(b?.content, 'ລາຍລະອຽດ', { max: 5000, multiline: true }),
-      Place: text(b?.place ?? '', 'ສະຖານທີ່', { min: 0, max: 200 }), MapURL: link(b?.mapUrl, 'ລິ້ງແຜນທີ່'), StartDate: date(b?.startDate, 'ວັນທີເລີ່ມ'), StartTime: String(b?.startTime || ''), EndDate: date(b?.endDate, 'ວັນທີສິ້ນສຸດ'), Deadline: date(b?.deadline, 'ວັນປິດຮັບສະໝັກ'),
+      Province: b?.province ? oneOf(b.province, CODES, 'ແຂວງ') : '', Place: text(b?.place ?? '', 'ສະຖານທີ່', { min: 0, max: 200 }), MapURL: link(b?.mapUrl, 'ລິ້ງແຜນທີ່'), StartDate: date(b?.startDate, 'ວັນທີເລີ່ມ'), StartTime: String(b?.startTime || ''), EndDate: date(b?.endDate, 'ວັນທີສິ້ນສຸດ'), Deadline: date(b?.deadline, 'ວັນປິດຮັບສະໝັກ'),
       Seats: seats, Phone: phone(b?.phone, 'ເບີໂທ', false) || '', WhatsApp: phone(b?.whatsapp, 'ເບີ WhatsApp', false) || '', Email: email, LinkURL: link(b?.link, 'ລິ້ງ'),
       Images: JSON.stringify(images), ImageAlt: text(b?.imageAlt ?? '', 'ຄຳບັນຍາຍຮູບ', { min: 0, max: 500 }), Files: JSON.stringify(docs.map((f) => ({ url: f.url, name: String(f.name || 'ເອກະສານ').replace(/[\r\n"\\/<>]/g, '').slice(0, 120) }))), Joinable: b?.joinable === false ? '' : 'yes'
     };
@@ -69,10 +71,10 @@ export function createNotices(ctx) {
     const quiet = (await db.all('Notices')).some((n) => same(n.OrgID, me.ID) && String(n.PushedAt).startsWith(today()));          // ແຈ້ງເຕືອນມື້ລະເທື່ອຕໍ່ອົງກອນ
     const n = await db.insert('Notices', { OrgID: me.ID, ...r, Status: 'Open', Note: '', CreatedAt: now(), UpdatedAt: now(), PushedAt: quiet ? '' : now(), RemindedAt: '' });
     events.toAll({ type: 'notices' });
-    ctx.admin.alert({ title: 'ອົງກອນລົງປະກາດໃໝ່', body: `${orgOf(me)}: ${n.Title}`, path: 'admin#/notices' });
+    ctx.admin.alert({ title: 'ອົງກອນລົງປະກາດໃໝ່', body: `${orgOf(me)}: ${n.Title}`, path: 'admin#/notices', province: me.Province });
     if (!quiet) {
       const msg = { type: 'announce', title: `${KINDS[n.Kind]}: ${orgOf(me)}`, body: n.Title, path: path(n) };
-      const ids = (await db.all('Users')).filter((u) => active(u) && u.UserType !== 'Org' && (n.Kind !== 'Volunteer' || u.UserType === 'Volunteer')).map((u) => u.ID);
+      const ids = (await db.all('Users')).filter((u) => active(u) && u.UserType !== 'Org' && (n.Kind !== 'Volunteer' || u.UserType === 'Volunteer') && (!n.Province || !u.Province || u.Province === n.Province)).map((u) => u.ID);
       background(push.toUsers(ids, msg));
     }
     return get(me, n.ID);

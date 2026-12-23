@@ -1,3 +1,4 @@
+import { PROVINCES } from './regions.js';
 // ເຄື່ອງມືທີ່ໃຊ້ຮ່ວມກັນລະຫວ່າງແອັບ ແລະ ໜ້າຜູ້ດູແລ
 import { ICONS } from './icons.js';
 
@@ -140,6 +141,8 @@ export const verifiedTag = (p) => p?.verified && html`<span class="idok">${icon(
 export const toBase64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('ອ່ານຮູບບໍ່ສຳເລັດ')); r.readAsDataURL(blob); });
 export const HOURS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12];
 export const hoursField = (value = 1, hint = '') => html`<div class="field"><label for="f-hours">ໃຊ້ເວລາຊ່ວຍເຫຼືອຈັກຊົ່ວໂມງ</label><select id="f-hours" name="hours"${hint && html` aria-describedby="f-hours-h"`}>${HOURS.map((h) => html`<option value="${h}"${h === value && html` selected`}>${h === 0.5 ? 'ເຄິ່ງຊົ່ວໂມງ' : h + ' ຊົ່ວໂມງ'}</option>`)}</select>${hint && html`<p class="hint" id="f-hours-h">${hint}</p>`}</div>`;
+export const select = (name, label, options, value = '', { hint = '', required = true, id = 'f-' + name } = {}) => html`<div class="field"><label for="${id}">${label}</label><select id="${id}" name="${name}"${required && html` required`}${hint && html` aria-describedby="${id}-h"`}>${options.map(([v, l]) => html`<option value="${v}"${v === value && html` selected`}>${l}</option>`)}</select>${hint && html`<p class="hint" id="${id}-h">${hint}</p>`}</div>`;
+export const areaFields = (m = {}, hint = '') => html`<div class="pair area">${select('province', 'ແຂວງ', [['', 'ເລືອກແຂວງ'], ...PROVINCES], m.province || '', { hint })}${field('district', 'ເມືອງ', { value: m.district || '', maxlength: 80, required: false })}</div>`;
 export const GENDERS = [['ຊາຍ', 'ຊາຍ'], ['ຍິງ', 'ຍິງ'], ['ອື່ນໆ', 'ອື່ນໆ']];
 export const empty = (ic, title, text, action = '') => html`<div class="empty">${icon(ic)}<h2>${title}</h2><p>${text}</p>${action}</div>`;
 

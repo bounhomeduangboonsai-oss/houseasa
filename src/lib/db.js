@@ -14,7 +14,7 @@ export function docId(table, first) {
 export class Db {
   constructor(backend, { ttlMs = 6 * 3600000 } = {}) {
     this.backend = backend; this.ttlMs = ttlMs;
-    this.cache = new Map(); this.loading = new Map(); this.locks = new Map(); this.highest = new Map(); this.writes = new Map();
+    this.cache = new Map(); this.loading = new Map(); this.locks = new Map(); this.highest = new Map(); this.writes = new Map(); this.memos = new Map();
   }
   async load(table, force = false) {
     const hit = this.cache.get(table);
@@ -42,6 +42,13 @@ export class Db {
   clear() { this.cache.clear(); }
   async all(table) { return [...(await this.load(table)).values()].map((d) => d.rec); }
   async find(table, id) { return (await this.load(table)).get(docId(table, id))?.rec || null; }
+
+  /** ຜົນທີ່ຄິດໄລ່ຈາກຕາຕະລາງ: ຄິດໃໝ່ສະເພາະເມື່ອຂໍ້ມູນປ່ຽນ (ສຳຄັນເມື່ອມີສະມາຊິກຫຼາຍໝື່ນຄົນ) */
+  async memo(key, table, fn) {
+    const docs = await this.load(table), stamp = (this.writes.get(table) || 0) + ':' + (this.cache.get(table)?.at || 0), hit = this.memos.get(key);
+    if (hit?.stamp === stamp && hit.docs === docs) return hit.value;
+    const value = fn([...docs.values()].map((d) => d.rec)); this.memos.set(key, { stamp, docs, value }); return value;
+  }
 
   /** ໃຫ້ວຽກທີ່ໃຊ້ key ດຽວກັນເຮັດເທື່ອລະອັນ */
   async lock(key, fn) {

@@ -1,4 +1,5 @@
-import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_TYPES, DOC_STATUS, verifiedTag, toBase64, hoursField, ACCOUNTS, CSO_DOC, orgTag } from './lib.js';
+import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_TYPES, DOC_STATUS, verifiedTag, toBase64, hoursField, ACCOUNTS, CSO_DOC, orgTag, areaFields } from './lib.js';
+import { areaText, provinceName } from './regions.js';
 import { createNoticeViews, noticeCard } from './notices.js';
 import { drawCertificate, longDay } from './certificate.js';
 import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
@@ -24,7 +25,7 @@ const modeTag = (r) => html`<span class="mode">${icon(r.mode === 'Online' ? 'pho
 const when = (r) => `${dayText(r.date)} ${r.time}`;
 const card = (r, who) => html`<li><a class="card req ${r.status}" id="r-${r.id}" href="#/request/${r.id}">
   <span class="req-top"><strong>${r.topic}</strong>${who !== 'none' && badge(r.status)}</span>
-  <span class="soft">${modeTag(r)}${r.voice && html` ${icon('sound')}ມີສຽງ`}</span>${r.unread > 0 && html`<span class="new-msg">${icon('chat')}ຂໍ້ຄວາມໃໝ່ ${r.unread}</span>`}
+  <span class="soft">${modeTag(r)}${r.province && html` ${areaText(r.district, r.province)}`}${r.voice && html` ${icon('sound')}ມີສຽງ`}</span>${r.unread > 0 && html`<span class="new-msg">${icon('chat')}ຂໍ້ຄວາມໃໝ່ ${r.unread}</span>`}
   ${route(r)}
   <span class="req-foot"><span>${icon('clock')}${when(r)}</span>${who === 'none' ? html`<span class="soft">${ago(r.updatedAt)}</span>` : html`<span class="soft">${who === 'requester' ? (r.volunteer ? r.volunteer.name : 'ຍັງບໍ່ມີອາສາສະໝັກ') : r.requester.name}</span>`}</span></a></li>`;
 const rateCard = (r) => html`<li><a class="card due" id="d-${r.id}" href="#/rate/${r.id}">${icon('star')}<span><strong>ໃຫ້ຄະແນນ ${r.other.name}</strong><span class="soft">${r.topic}</span></span>${icon('next')}</a></li>`;
@@ -46,6 +47,7 @@ function requestNeeds() {
   $$('.place', f).forEach((p) => { p.hidden = online; });
 }
 const calendar = (r) => { const t = Date.parse(`${r.date}T${r.time}:00Z`) - 7 * 3600000, f = (x) => new Date(x).toISOString().replace(/[-:]|\.\d{3}/g, ''); return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('ນັດໝາຍ ເຮົາອາສາ')}&dates=${f(t)}/${f(t + 3600000)}`; };
+const noArea = () => html`<div class="nudge">${icon('map')}<p><strong>ທ່ານຢູ່ແຂວງໃດ?</strong><br>ເລືອກແຂວງ ເພື່ອຈັບຄູ່ກັບຄົນທີ່ຢູ່ໃກ້ທ່ານ.</p><a class="btn small" href="#/edit">ເລືອກແຂວງ</a></div>`;
 const waitVerify = () => {
   const st = S.me.documentStatus;
   return html`<div class="nudge">${icon('shield')}<p><strong>${st === 'Pending' ? 'ຜູ້ດູແລກຳລັງກວດເອກະສານຂອງທ່ານ' : st === 'Rejected' ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ' : 'ກະລຸນາສົ່ງເອກະສານອ້າງອີງກ່ອນ'}</strong><br>ເພື່ອຄວາມປອດໄພຂອງຜູ້ຂໍ ທ່ານຈະເບິ່ງ ແລະ ຮັບຄຳຂໍໄດ້ຫຼັງຈາກຜ່ານການກວດ.${st === 'Pending' && ' ພວກເຮົາຈະແຈ້ງທ່ານ.'}</p>${st !== 'Pending' && html`<a class="btn small" href="#/document">ສົ່ງເອກະສານ</a>`}</div>`;
@@ -103,6 +105,7 @@ const guest = {
         <label class="role help"><input type="radio" name="userType" value="Helper" required>${icon('hand')}<span><strong>ຂໍຄວາມຊ່ວຍເຫຼືອ</strong>ສົ່ງຄຳຂໍ ແລ້ວມີອາສາສະໝັກມາຊ່ວຍ</span></label>
         <label class="role vol"><input type="radio" name="userType" value="Volunteer">${icon('heart')}<span><strong>ເປັນອາສາສະໝັກ</strong>ເບິ່ງຄຳຂໍ ແລະ ຮັບຊ່ວຍເຫຼືອ</span></label></div></fieldset>
       ${checks('helpModes', 'ຮູບແບບການຊ່ວຍເຫຼືອ', MODES, [], 'ເລືອກໄດ້ທັງສອງ')}</div>
+      ${areaFields({}, 'ໃຊ້ຈັບຄູ່ກັບຄົນໃນແຂວງດຽວກັນ')}
       ${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { autocomplete: 'name', maxlength: 100 })}
       <div class="if-person stack">${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, inputmode: 'numeric' })}${choice('gender', 'ເພດ', GENDERS)}</div>
       ${field('phone', 'ເບີໂທ', { type: 'tel', autocomplete: 'tel', hint: 'ຕົວຢ່າງ 020 5555 1234' })}${field('whatsapp', 'ເບີ WhatsApp', { type: 'tel', required: false, hint: 'ປ້ອນສະເພາະຖ້າຕ່າງຈາກເບີໂທ' })}
@@ -123,18 +126,19 @@ const views = {
     const vol = volunteer();
     if (vol && !S.me.canHelp) S.me = await api('GET', '/me');
     const [notices, active, due, posts, pending] = await Promise.all([api('GET', '/notices'), api('GET', '/requests/active'), api('GET', '/requests/to-rate'), api('GET', '/posts'), vol && S.me.canHelp ? api('GET', '/requests/pending') : []]);
-    const push = await pushState().catch(() => 'unsupported');
+    const push = await pushState().catch(() => 'unsupported'), close = pending.filter((r) => r.near), nots = [...notices].sort((a, b) => b.near - a.near);
     const act = html`<section aria-labelledby="h-act"><h2 id="h-act">${vol ? 'ວຽກທີ່ທ່ານຮັບໄວ້' : 'ຄຳຂໍຂອງທ່ານ'}</h2><ul class="list">${active.slice(0, 5).map((r) => card(r, vol ? 'volunteer' : 'requester'))}</ul></section>`;
     return { title: 'ໜ້າຫຼັກ', live: ['requests', 'mine', 'posts', 'notices'], body: html`
       <header class="hero"><h1 tabindex="-1">ສະບາຍດີ, ${S.me.fullName}</h1><p>${S.config.settings.TaglineText}</p></header>
       ${!vol && html`<a class="ask" href="#/new">${icon('hand')}<span><strong>ຂໍຄວາມຊ່ວຍເຫຼືອ</strong>ບອກວ່າຕ້ອງການຫຍັງ, ໄປໃສ, ເວລາໃດ</span>${icon('next')}</a>`}
       ${vol && !S.me.canHelp ? waitVerify() : ['', 'Rejected'].includes(S.me.documentStatus) && S.config.settings.RequireDocument === 'yes' && html`<div class="nudge">${icon('shield')}<p>${S.me.documentStatus ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ. ກະລຸນາສົ່ງໃໝ່.' : 'ສົ່ງເອກະສານອ້າງອີງ ເພື່ອຢືນຢັນຕົວຕົນຂອງທ່ານ'}</p><a class="btn small" href="#/document">ສົ່ງເອກະສານ</a></div>`}
+      ${!S.me.province && noArea()}
       ${due.length > 0 && html`<section aria-labelledby="h-due"><h2 id="h-due">ລໍຖ້າທ່ານໃຫ້ຄະແນນ</h2><ul class="list">${due.slice(0, 3).map(rateCard)}</ul></section>`}
       ${push === 'off' && !isNative() && html`<div class="nudge">${icon('bell')}<p>${vol ? 'ຮັບແຈ້ງເຕືອນທັນທີເມື່ອມີຄົນຕ້ອງການຄວາມຊ່ວຍເຫຼືອ' : 'ຮັບແຈ້ງເຕືອນເມື່ອມີອາສາສະໝັກຮັບຄຳຂໍຂອງທ່ານ'}</p><button type="button" class="btn small" data-do="push-on">ເປີດແຈ້ງເຕືອນ</button></div>`}
       ${active.length > 0 && act}
-      ${vol && S.me.canHelp && html`<section aria-labelledby="h-pen"><h2 id="h-pen">ຄົນທີ່ລໍຖ້າຄວາມຊ່ວຍເຫຼືອ${pending.length > 0 && html` <span class="count">${pending.length}</span>`}</h2>
-        ${pending.length ? html`<ul class="list">${pending.slice(0, 5).map((r) => card(r, 'none'))}</ul>${pending.length > 5 && html`<a class="btn plain" href="#/requests">ເບິ່ງທັງໝົດ ${pending.length} ຄຳຂໍ</a>`}` : html`<p class="quietbox">ຕອນນີ້ບໍ່ມີຄຳຂໍລໍຖ້າ. ເມື່ອມີຄຳຂໍໃໝ່ ມັນຈະຂຶ້ນຢູ່ນີ້ທັນທີ.</p>`}</section>`}
-      ${notices.length > 0 && html`<section aria-labelledby="h-not"><h2 id="h-not">ປະກາດຈາກອົງກອນ</h2><ul class="list">${notices.slice(0, 3).map(noticeCard)}</ul>${notices.length > 3 && html`<a class="btn plain" href="#/notices">ເບິ່ງທັງໝົດ ${notices.length} ປະກາດ</a>`}</section>`}
+      ${vol && S.me.canHelp && html`<section aria-labelledby="h-pen"><h2 id="h-pen">ຄົນທີ່ລໍຖ້າຄວາມຊ່ວຍເຫຼືອ${close.length > 0 && html` <span class="count">${close.length}</span>`}</h2>
+        ${close.length ? html`<ul class="list">${close.slice(0, 5).map((r) => card(r, 'none'))}</ul>${pending.length > 5 && html`<a class="btn plain" href="#/requests">ເບິ່ງທັງໝົດ</a>`}` : html`<p class="quietbox">ຕອນນີ້ບໍ່ມີຄຳຂໍລໍຖ້າ. ເມື່ອມີຄຳຂໍໃໝ່ ມັນຈະຂຶ້ນຢູ່ນີ້ທັນທີ.</p>`}</section>`}
+      ${notices.length > 0 && html`<section aria-labelledby="h-not"><h2 id="h-not">ປະກາດຈາກອົງກອນ</h2><ul class="list">${nots.slice(0, 3).map(noticeCard)}</ul>${notices.length > 3 && html`<a class="btn plain" href="#/notices">ເບິ່ງທັງໝົດ ${notices.length} ປະກາດ</a>`}</section>`}
       ${posts[0] && html`<section aria-labelledby="h-news"><h2 id="h-news">ຂ່າວຫຼ້າສຸດ</h2><ul class="list">${postCard(posts[0])}</ul></section>`}` , data: { posts } };
   },
   async requests(tab) {
@@ -142,11 +146,12 @@ const views = {
     if (!tabs.some(([t]) => t === (tab || ''))) tab = '';
     const kind = tab === 'history' ? 'history' : vol && !tab ? 'pending' : 'active';
     if (kind === 'pending' && !S.me.canHelp) S.me = await api('GET', '/me');
-    const locked = kind === 'pending' && !S.me.canHelp, list = locked ? [] : await api('GET', '/requests/' + kind);
+    const locked = kind === 'pending' && !S.me.canHelp, full = locked ? [] : await api('GET', '/requests/' + kind), far = kind === 'pending' ? full.filter((r) => !r.near).length : 0, list = far && !S.wide ? full.filter((r) => r.near) : full;
     const none = { pending: ['check', 'ບໍ່ມີຄຳຂໍລໍຖ້າ', 'ເມື່ອມີຄົນຕ້ອງການຄວາມຊ່ວຍເຫຼືອ ຄຳຂໍຈະຂຶ້ນຢູ່ນີ້ທັນທີ.'], active: vol ? ['hand', 'ທ່ານຍັງບໍ່ໄດ້ຮັບວຽກ', 'ເລືອກຄຳຂໍໃນແຖບ “ລໍຖ້າ” ເພື່ອເລີ່ມຊ່ວຍເຫຼືອ.'] : ['hand', 'ຍັງບໍ່ມີຄຳຂໍ', 'ສົ່ງຄຳຂໍ ແລ້ວອາສາສະໝັກຈະຕິດຕໍ່ຫາທ່ານ.'], history: ['log', 'ຍັງບໍ່ມີປະຫວັດ', 'ຄຳຂໍທີ່ສຳເລັດ ຫຼື ຍົກເລີກແລ້ວ ຈະຢູ່ນີ້.'] }[kind];
     const given = (h) => (h.given || h.received) && html`<dl class="given">${h.received && html`<div><dt>ທ່ານໄດ້ຮັບ</dt><dd>${stars({ count: 1, average: h.received.stars })}${h.received.comment && html` “${h.received.comment}”`}</dd></div>`}${h.given && html`<div><dt>ທ່ານໃຫ້</dt><dd>${stars({ count: 1, average: h.given.stars })}</dd></div>`}</dl>`;
     return { title: vol ? 'ວຽກຊ່ວຍເຫຼືອ' : 'ຄຳຂໍຂອງຂ້ອຍ', live: ['requests', 'mine'], body: html`<div class="head"><h1 tabindex="-1">${vol ? 'ວຽກຊ່ວຍເຫຼືອ' : 'ຄຳຂໍຂອງຂ້ອຍ'}</h1>${!vol && html`<a class="btn primary small" href="#/new">${icon('plus')}ສົ່ງຄຳຂໍ</a>`}</div>
       <nav class="tabs" aria-label="ປະເພດລາຍການ">${tabs.map(([t, l]) => html`<a href="#/requests${t && '/' + t}" id="tab-${t || 'first'}"${t === (tab || '') && html` aria-current="page"`}>${l}</a>`)}</nav>
+      ${far > 0 && html`<p>${S.wide ? 'ສະແດງທົ່ວປະເທດ' : `ສະແດງ${S.me.province === 'VT' ? '' : 'ແຂວງ'}${provinceName(S.me.province)} ແລະ ອອນລາຍ`}. <button type="button" class="btn small" id="wide" data-do="wide">${S.wide ? 'ສະເພາະໃກ້ຂ້ອຍ' : `ເບິ່ງແຂວງອື່ນ ${far} ຄຳຂໍ`}</button></p>`}
       ${locked ? waitVerify() : list.length ? html`<ul class="list">${list.map((r) => (kind === 'history' ? html`${card(r, r.role)}${given(r)}` : card(r, kind === 'pending' ? 'none' : vol ? 'volunteer' : 'requester')))}</ul>` : empty(...none, kind === 'active' && !vol && html`<a class="btn primary" href="#/new">ສົ່ງຄຳຂໍ</a>`)}` };
   },
   async request(id) {
@@ -154,7 +159,7 @@ const views = {
     const live = r.status === 'pending' || r.status === 'accepted';
     return { title: r.topic, live: ['requests', 'mine'], body: html`${back('#/requests', 'ກັບຄືນ')}<h1 tabindex="-1">${r.topic}</h1>
       ${progress(r)}
-      <dl class="facts"><div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${when(r)}</dd></div><div><dt>${icon('hand')}ຮູບແບບ</dt><dd>${modeText([r.mode])}</dd></div></dl>
+      <dl class="facts"><div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${when(r)}</dd></div><div><dt>${icon('hand')}ຮູບແບບ</dt><dd>${modeText([r.mode])}</dd></div>${r.province && html`<div><dt>${icon('map')}ພື້ນທີ່</dt><dd>${areaText(r.district, r.province)}</dd></div>`}</dl>
       ${r.status === 'accepted' && html`<p class="soft">ພວກເຮົາຈະເຕືອນທ່ານທັງສອງກ່ອນເວລານັດ 1 ຊົ່ວໂມງ. <a href="${calendar(r)}" target="_blank" rel="noopener noreferrer">ເພີ່ມໃສ່ Google ປະຕິທິນ</a></p>`}
       ${route(r, true)}
       <h2>ລາຍລະອຽດ</h2>${r.voice && player(`/requests/${r.id}/voice`, 'ທີ່ຜູ້ຂໍອັດໄວ້')}${r.details && html`<p class="pre">${linkify(r.details)}</p>`}
@@ -183,6 +188,7 @@ const views = {
     return { title: 'ຂໍຄວາມຊ່ວຍເຫຼືອ', body: html`${back('#/', 'ໜ້າຫຼັກ')}<h1 tabindex="-1">ຂໍຄວາມຊ່ວຍເຫຼືອ</h1><form class="stack" data-form="request">
       ${canRecord() && html`<section class="say" aria-labelledby="say-h"><h2 id="say-h">ເວົ້າແທນການພິມ</h2>${recorder('ບອກວ່າຕ້ອງການຫຍັງ ແລະ ຢູ່ໃສ. ຫຼັງຈາກອັດແລ້ວ ເລືອກພຽງຮູບແບບ, ວັນທີ ແລະ ເວລາ. ສູງສຸດ 2 ນາທີ.')}</section>`}
       ${choice('mode', 'ຮູບແບບການຊ່ວຍເຫຼືອ', MODES.map(([v, l, d]) => [v, `${l}: ${d}`]), m.helpModes.length === 1 ? m.helpModes[0] : '')}
+      ${areaFields(m, 'ບ່ອນທີ່ຕ້ອງການຄວາມຊ່ວຍເຫຼືອ')}
       <div>${field('topic', 'ຕ້ອງການໃຫ້ຊ່ວຍຫຍັງ', { maxlength: 120 })}<div class="chips" role="group" aria-label="ຫົວຂໍ້ທີ່ໃຊ້ເລື້ອຍ">${topics.map((t) => html`<button type="button" data-do="topic">${t}</button>`)}</div></div>
       ${field('details', 'ລາຍລະອຽດ', { type: 'textarea', rows: 4, maxlength: 1500, hint: 'ບອກສິ່ງທີ່ອາສາສະໝັກຄວນຮູ້ ເຊັ່ນ ໃຊ້ລໍ້ເລື່ອນ, ເບິ່ງບໍ່ເຫັນ, ມີເຄື່ອງໜັກ' })}
       <div class="pair">${field('date', 'ວັນທີ', { type: 'date', min: laoToday(), value: laoToday() })}${field('time', 'ເວລາ', { type: 'time' })}</div>
@@ -238,7 +244,7 @@ const views = {
     const m = S.me, push = await pushState().catch(() => 'unsupported');
     const say = { on: 'ເປີດຢູ່', off: 'ປິດຢູ່', denied: 'ຖືກປິດໃນການຕັ້ງຄ່າຂອງ browser', unsupported: 'browser ນີ້ບໍ່ຮອງຮັບ' }[push];
     const row = (href, ic, l) => html`<li><a href="${href}">${icon(ic)}<span>${l}</span>${icon('next')}</a></li>`;
-    return { title: 'ຂ້ອຍ', body: html`<div class="profile">${avatar(m.photoUrl, 'xl')}<div><h1 tabindex="-1">${m.orgName || m.fullName}</h1><p>${org() ? `ອົງກອນ. ຜູ້ຕາງໜ້າ ${m.fullName}` : volunteer() ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'}${m.helpModes.length > 0 && html`, ${modeText(m.helpModes)}`}</p></div></div>
+    return { title: 'ຂ້ອຍ', body: html`<div class="profile">${avatar(m.photoUrl, 'xl')}<div><h1 tabindex="-1">${m.orgName || m.fullName}</h1><p>${m.province && html`${areaText(m.district, m.province)}<br>`}${org() ? `ອົງກອນ. ຜູ້ຕາງໜ້າ ${m.fullName}` : volunteer() ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'}${m.helpModes.length > 0 && html`, ${modeText(m.helpModes)}`}</p></div></div>
       ${!org() && html`<dl class="facts two"><div><dt>ຄະແນນ</dt><dd>${stars(m.rating)}</dd></div><div><dt>${volunteer() ? 'ຊ່ວຍສຳເລັດ' : 'ໄດ້ຮັບການຊ່ວຍ'}</dt><dd>${m.helpCount} ຄັ້ງ</dd></div></dl>`}
       <ul class="menu"><li><div class="menu-row">${icon('bell')}<span>ແຈ້ງເຕືອນ<span class="soft">${say}</span></span>${push === 'off' && html`<button type="button" class="btn small" data-do="push-on">ເປີດ</button>`}${push === 'on' && !isNative() && html`<button type="button" class="btn small" data-do="push-off">ປິດ</button>`}${push === 'on' && isNative() && html`<button type="button" class="btn small" data-do="push-settings">ຕັ້ງຄ່າ</button>`}</div></li>
         ${S.installer && html`<li><button type="button" data-do="install">${icon('download')}<span>ຕິດຕັ້ງແອັບໃນໜ້າຈໍຫຼັກ</span></button></li>`}
@@ -251,6 +257,7 @@ const views = {
     return { title: 'ແກ້ໄຂໂປຣໄຟລ໌', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ແກ້ໄຂໂປຣໄຟລ໌</h1><form class="stack" data-form="edit">
       <div class="photo"><span id="pic">${avatar(m.photoUrl, 'xl')}</span><div><label class="btn small" for="photo">${icon('camera')}ເລືອກຮູບ</label><input class="sr" type="file" id="photo" accept="image/*">${m.photoUrl && html`<button type="button" class="btn small plain red" data-do="no-photo">ລຶບຮູບ</button>`}</div></div>
       ${org() && field('orgName', 'ຊື່ອົງກອນ', { value: m.orgName, maxlength: 150, hint: 'ຖ້າປ່ຽນຊື່ ຕ້ອງສົ່ງໃບອະນຸຍາດໃຫ້ກວດຄືນ.' })}
+      ${areaFields(m)}
       ${field('fullName', org() ? 'ຊື່ ແລະ ນາມສະກຸນ ຜູ້ຕາງໜ້າ' : 'ຊື່ ແລະ ນາມສະກຸນ', { value: m.fullName, maxlength: 100 })}${!org() && html`${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, value: m.age })}${choice('gender', 'ເພດ', GENDERS, m.gender)}
       ${checks('helpModes', 'ຮູບແບບການຊ່ວຍເຫຼືອ', MODES, m.helpModes, 'ເລືອກໄດ້ທັງສອງ')}`}
       ${field('phone', 'ເບີໂທ', { type: 'tel', value: m.phone })}${field('whatsapp', 'ເບີ WhatsApp', { type: 'tel', value: m.whatsapp, required: false })}
@@ -331,7 +338,7 @@ async function render({ refresh = false } = {}) {
 }
 addEventListener('hashchange', () => { resetVoice(); render(); });
 let soon = 0;
-const refreshSoon = () => { clearTimeout(soon); soon = setTimeout(() => { if (S.me && page?.live && !$('#main [data-do=play][aria-busy]') && !$$('#main audio').some((a) => !a.ended)) render({ refresh: true }); }, 150); };
+const refreshSoon = (spread = 0) => { clearTimeout(soon); soon = setTimeout(() => { if (S.me && page?.live && !$('#main [data-do=play][aria-busy]') && !$$('#main audio').some((a) => !a.ended)) render({ refresh: true }); }, 150 + Math.random() * spread); };      // spread: ບໍ່ໃຫ້ທຸກຄົນໂຫຼດພ້ອມກັນ
 
 // ---------- ເຂົ້າ / ອອກ ----------
 async function signIn(res) {
@@ -369,7 +376,7 @@ function onEvent(e) {
   if (e.type === 'notice' && e.chat && String(page?.chat) === String(e.chat) && !document.hidden) return;      // ກຳລັງເປີດໜ້າຂໍ້ຄວາມນີ້ຢູ່
   if (e.type === 'notice') { toast(e.body, { kind: 'news', title: e.title, path: e.path }); if (e.sound) chime(); return; }
   if (e.type === 'comments' && page?.comments && String(page.comments) === String(e.id)) { reloadComments(); return; }
-  if (page?.live?.includes(e.type)) refreshSoon();
+  if (page?.live?.includes(e.type)) refreshSoon(e.type === 'mine' ? 0 : 4000);
 }
 /** ເພີ່ມສະເພາະຂໍ້ຄວາມໃໝ່ ເພື່ອໃຫ້ screen reader ອ່ານສະເພາະອັນໃໝ່ */
 let chatting = null;
@@ -406,6 +413,7 @@ const post = (id) => page?.data?.posts?.find((p) => String(p.id) === String(id))
 const repaint = (p) => { const el = document.getElementById('like-' + p.id)?.closest('.bar'); if (!el) return; const f = document.activeElement?.id; el.outerHTML = html`${postBar(p)}`; if (f) document.getElementById(f)?.focus(); };
 const actions = {
   retry: () => render(),
+  wide: async () => { S.wide = !S.wide; await render({ refresh: true }); $('#wide')?.focus(); },
   print: () => window.print(),
   'cert-ask': async (b) => { if (await ask({ title: 'ຂໍໃບຢັ້ງຢືນບໍ?', text: `ຊື່ໃນໃບຢັ້ງຢືນຈະເປັນ “${S.me.fullName}”. ຖ້າຊື່ບໍ່ຖືກ ໃຫ້ແກ້ໃນໂປຣໄຟລ໌ກ່ອນ. ໃຜທີ່ມີລິ້ງໃບຢັ້ງຢືນຈະເຫັນຊື່ ແລະ ຊົ່ວໂມງຂອງທ່ານ.`, yes: 'ຂໍໃບຢັ້ງຢືນ' })) await busy(b, async () => { await api('POST', '/me/certificates'); toast('ສົ່ງຄຳຂໍແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); await render(); }); },
   'cert-share': async (b) => {
@@ -498,7 +506,7 @@ const forms = {
 Object.assign(forms, N.forms);
 document.addEventListener('submit', (e) => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); submit(f, (d) => forms[f.dataset.form](d, f)); });
 document.addEventListener('change', async (e) => {
-  if (e.target.id === 'kindFilter') { N.onFilter(e, page); return; }
+  if (['kindFilter', 'areaFilter'].includes(e.target.id)) { N.onFilter(e, page); return; }
   if (e.target.name === 'accountType') { accountNeeds(); return; }
   if (e.target.name === 'mode') { requestNeeds(); return; }
   if (['f-photo', 'f-logo', 'f-document'].includes(e.target.id)) {

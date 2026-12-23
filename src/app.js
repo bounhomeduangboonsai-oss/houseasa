@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
 import { AppError, bad, notFound, tooMany } from './lib/errors.js';
+import { CODES } from '../public/js/regions.js';
 import { MAX_DOC } from './lib/files.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -46,8 +47,9 @@ export function createApp(ctx) {
   const api = express.Router();
   api.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
-    const k = 'api:' + ip(req);
-    if (limiter.hit(k, 60000) > 1500) throw tooMany();
+    // ໂທລະສັບຫຼາຍຄົນໃຊ້ IP ດຽວກັນ (CGNAT): ຈຳກັດຕາມບັນຊີເປັນຫຼັກ, ຕາມ IP ໄວ້ສູງ
+    const tok = bearer(req);
+    if (limiter.hit('ip:' + ip(req), 60000) > 20000 || (tok ? limiter.hit('tok:' + tok.slice(-24), 60000) > 600 : limiter.hit('anon:' + ip(req), 60000) > 3000)) throw tooMany();
     next();
   });
   const upload = express.raw({ type: () => true, limit: MAX_DOC + 1024 });
@@ -60,7 +62,7 @@ export function createApp(ctx) {
   api.get('/config', h(async () => ({ settings: await content.settings(), vapidKey: push.vapidPublicKey, demo: cfg.demo, stats: await users.stats() })));
   api.get('/about', h(async () => ({ topics: await content.about(), contacts: await content.contacts() })));
   const big = express.json({ limit: '9mb' });                       // ມີຮູບ ແລະ ເອກະສານນຳ
-  api.post('/auth/register', (req, res, next) => { if (limiter.hit('regtry:' + ip(req), 3600000) > 150) throw tooMany(); next(); }, big, h((req) => users.register(req.body, ip(req))));
+  api.post('/auth/register', (req, res, next) => { if (limiter.hit('regtry:' + ip(req), 3600000) > 600) throw tooMany(); next(); }, big, h((req) => users.register(req.body, ip(req))));
   api.post('/auth/login', h((req) => users.login(req.body, ip(req))));
 
   api.get('/certificates/:code', h((req) => { if (limiter.hit('cert:' + ip(req), 3600000) > 100) throw tooMany(); return impact.verify(req.params.code); }));
@@ -73,7 +75,13 @@ export function createApp(ctx) {
   // ---------- ຜູ້ດູແລ ----------
   api.post('/admin/login', h((req) => admin.login(req.body, ip(req))));
   const adm = express.Router();
-  adm.use((req, res, next) => { admin.authenticate(bearer(req)); next(); });
+  adm.use(async (req, res, next) => { const who = await admin.authenticate(bearer(req)); await admin.authorize(who, req.method, req.path.replace(/\/+$/, '')); admin.run(who, next); });
+  adm.get('/me', h(() => admin.me()));
+  adm.post('/me/password', h((req) => admin.myPassword(req.body)));
+  adm.get('/staff', h(() => admin.staffList()));
+  adm.post('/staff', h((req) => admin.addStaff(req.body)));
+  adm.patch('/staff/:id', h((req) => admin.editStaff(id(req), req.body)));
+  adm.delete('/staff/:id', h((req) => admin.removeStaff(id(req))));
   const id = (req) => { const n = Number(req.params.id); if (!Number.isInteger(n) || n < 1) throw notFound(); return n; };
   const act = (action, fn, target = (req) => req.body?.title || req.params.id || '') => h(async (req) => { const out = await fn(req); await admin.audit(action, target(req)); return out; });
   // ສຳຮອງກ່ອນລຶບສິ່ງສຳຄັນທຸກເທື່ອ: ຖ້າສຳຮອງບໍ່ໄດ້ ຈະບໍ່ລຶບ
@@ -82,17 +90,17 @@ export function createApp(ctx) {
   adm.post('/push', h((req) => admin.device.add(req.body)));
   adm.post('/push/remove', h((req) => admin.device.remove(req.body).then(() => null)));
   adm.post('/push/state', h((req) => admin.device.state(req.body)));
-  adm.get('/reports', h(() => reports.list()));
+  adm.get('/reports', h(async () => admin.mineOnly(await reports.list())));
   adm.post('/reports/:id/close', h((req) => admin.closeReport(id(req), req.body)));
   adm.get('/reports/:id/messages', h((req) => admin.reportMessages(id(req))));
   adm.get('/reports/:id/messages/:message/voice', media((req) => reports.voice(id(req), req.params.message)));
-  adm.get('/notices', h(() => notices.all()));
+  adm.get('/notices', h(async () => admin.mineOnly(await notices.all(), (n) => n.orgProvince)));
   adm.patch('/notices/:id', h((req) => admin.moderate(id(req), req.body)));
   adm.delete('/notices/:id', h((req) => admin.removeNotice(id(req))));
-  adm.get('/certificates', h(() => impact.list()));
+  adm.get('/certificates', h(async () => admin.mineOnly(await impact.list())));
   adm.post('/certificates/:id', h((req) => admin.decideCertificate(id(req), req.body)));
   adm.patch('/service/:id', h((req) => admin.setHours(id(req), req.body)));
-  adm.get('/monthly', h((req) => impact.reports(req.query.month)));
+  adm.get('/monthly', h((req) => impact.reports(req.query.month, admin.scope() || (CODES.includes(req.query.province) ? req.query.province : ''))));
   adm.get('/backups', h(() => backup.list()));
   adm.post('/backups', act('ສຳຮອງຂໍ້ມູນ', () => backup.create('manual', '', true).then(() => null), () => ''));
   adm.get('/backups/:id', h((req) => backup.preview(id(req))));
@@ -100,13 +108,13 @@ export function createApp(ctx) {
   adm.post('/backups/:id/members/:member', h((req) => admin.restoreMember(id(req), Number(req.params.member))));
   adm.post('/backups/:id/content', h((req) => admin.restoreContent(id(req))));
   adm.get('/overview', h(() => admin.overview()));
-  adm.get('/members', h(() => admin.members()));
+  adm.get('/members', h((req) => admin.members(req.query)));
   adm.patch('/members/:id', h((req) => admin.editMember(id(req), req.body)));
   adm.post('/members/:id/password', h((req) => admin.resetPassword(id(req))));
   adm.get('/members/:id/document', async (req, res) => { const f = await admin.document(id(req)); res.type(f.mime).send(f.data); });
   adm.post('/members/:id/verify', h((req) => admin.verify(id(req), req.body)));
   adm.delete('/members/:id', h((req) => admin.removeMember(id(req))));
-  adm.get('/requests', h(() => admin.allRequests()));
+  adm.get('/requests', h((req) => admin.allRequests(req.query)));
   adm.post('/requests/:id/cancel', h(async (req) => { const r = await requests.cancel(id(req), null); await admin.audit('ຍົກເລີກຄຳຂໍ', r.Topic); }));
   adm.get('/posts', h(() => content.posts(null)));
   adm.post('/posts', act('ເພີ່ມໂພສ', (req) => content.addPost(req.body)));

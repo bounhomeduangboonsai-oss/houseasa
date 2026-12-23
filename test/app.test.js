@@ -27,8 +27,9 @@ async function call(method, path, { token, body, raw } = {}) {
   return { status: res.status, body: j };
 }
 const ok = async (...a) => { const r = await call(...a); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
+const ID = { helpModes: ['Online', 'Offline'], photo: PNG.toString('base64'), document: PNG.toString('base64'), documentType: 'ບັດປະຈຳຕົວ' };
 let phoneNo = 55550000;
-const signup = async (username, userType) => (await ok('POST', '/auth/register', { body: { username, password: 'password9', fullName: 'ທ້າວ ' + username, age: 30, gender: 'ຊາຍ', phone: '020' + ++phoneNo, userType, acceptPolicy: true } }));
+const signup = async (username, userType) => (await ok('POST', '/auth/register', { body: { username, password: 'password9', fullName: 'ທ້າວ ' + username, age: 30, gender: 'ຊາຍ', phone: '020' + ++phoneNo, userType, acceptPolicy: true, ...ID } }));
 const tomorrow = () => ctx.now(new Date(Date.now() + 86400000)).slice(0, 10);
 const newReq = (extra = {}) => ({ fullName: 'ນາງ ກ', age: 60, gender: 'ຍິງ', topic: 'ຂໍລົດ', details: 'ໄປໂຮງໝໍ', originName: 'A', destName: 'B', date: tomorrow(), time: '08:30', ...extra });
 
@@ -62,7 +63,7 @@ test('ຂາດ PASSWORD_PEPPER ຕ້ອງບອກຊັດເຈນ ບໍ�
   r.s.close();
 });
 test('ສະໝັກ: ກັນຊື່ ແລະ ເບີຊ້ຳ, ກວດຂໍ້ມູນ', async () => {
-  const b = { username: 'dup', password: 'password9', fullName: 'x', age: 20, gender: 'ຊາຍ', phone: '+856 20 1111 2222', userType: 'Helper', acceptPolicy: true };
+  const b = { username: 'dup', password: 'password9', fullName: 'x', age: 20, gender: 'ຊາຍ', phone: '+856 20 1111 2222', userType: 'Helper', acceptPolicy: true, ...ID };
   assert.equal((await call('POST', '/auth/register', { body: b })).body.error.code, 'phone_taken');
   assert.equal((await call('POST', '/auth/register', { body: { ...b, phone: '02077776666', username: 'OLDPLAIN' } })).body.error.code, 'username_taken');
   assert.equal((await call('POST', '/auth/register', { body: { ...b, phone: '02077776666', userType: 'Admin' } })).status, 400);
@@ -181,6 +182,32 @@ test('ຜູ້ດູແລ: ລະງັບ, ຕັ້ງລະຫັດໃໝ�
   assert.equal((await call('GET', '/me', { token: ch.token })).status, 401);
   assert.equal(fs.docs.get('/Users/' + String(u.user.id).padStart(10, '0')).fields.Phone.stringValue, '');
   assert.ok((await signup('nextone', 'Helper')).user.id > u.user.id);
+});
+test('ລົງທະບຽນ: ຮູບ, ເອກະສານ, ຮູບແບບການຊ່ວຍເຫຼືອ ແລະ ການກວດ', async () => {
+  const b = { username: 'docs', password: 'password9', fullName: 'x', age: 20, gender: 'ຊາຍ', phone: '02044443333', userType: 'Volunteer', acceptPolicy: true, ...ID };
+  for (const wrong of [{ helpModes: [] }, { helpModes: 'Online' }, { photo: '' }, { document: '' }, { documentType: 'ອື່ນ' }, { document: Buffer.from('<svg>').toString('base64') }]) assert.equal((await call('POST', '/auth/register', { body: { ...b, ...wrong } })).status, 400, JSON.stringify(wrong).slice(0, 60));
+  const r = await ok('POST', '/auth/register', { body: b }), key = '/Users/' + String(r.user.id).padStart(10, '0');
+  assert.deepEqual(r.user.helpModes, ['Online', 'Offline']); assert.equal(r.user.documentStatus, 'Pending'); assert.match(r.user.photoUrl, /^\/files\//);
+  const docId = fs.docs.get(key).fields.DocID.stringValue, saved = Buffer.from(fs.docs.get('/Documents/' + docId).fields.Data.bytesValue, 'base64');
+  assert.ok(!saved.includes(PNG.subarray(0, 8)), 'ຕ້ອງເຂົ້າລະຫັດໃນຖານຂໍ້ມູນ');
+  assert.equal((await fetch(base + '/files/' + docId)).status, 404); assert.ok(!JSON.stringify(r).includes(docId));
+  const other = await signup('peeker', 'Helper');
+  assert.equal((await call('GET', `/admin/members/${r.user.id}/document`, { token: other.token })).status, 401);
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } });
+  const img = await fetch(`${base}/api/admin/members/${r.user.id}/document`, { headers: { authorization: 'Bearer ' + token } });
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), PNG); assert.equal(img.headers.get('cache-control'), 'no-store');
+  assert.ok((await ok('GET', '/admin/audit', { token })).some((a) => a.action === 'ເບິ່ງເອກະສານ'));
+  await ok('POST', `/admin/members/${r.user.id}/verify`, { token, body: { status: 'Rejected', note: 'ມົວ' } });
+  assert.ok(!fs.docs.has('/Documents/' + docId)); assert.equal((await ok('GET', '/me', { token: r.token })).documentNote, 'ມົວ');
+  await ok('POST', '/me/document?type=' + encodeURIComponent('ປຶ້ມຜ່ານແດນ'), { token: r.token, raw: PNG });
+  await ok('POST', `/admin/members/${r.user.id}/verify`, { token, body: { status: 'Verified', removeImage: true } });
+  assert.equal((await ok('GET', '/me', { token: r.token })).documentStatus, 'Verified'); assert.equal(fs.docs.get(key).fields.DocID.stringValue, '');
+  assert.equal((await call('PUT', '/admin/settings', { token, body: { FacebookLink: 'javascript:1' } })).status, 400);
+  await ok('PUT', '/admin/settings', { token, body: { RequirePhoto: 'no', RequireDocument: 'no', ProjectAddress: 'ວຽງຈັນ' } });
+  await ok('POST', '/auth/register', { body: { ...b, username: 'nodoc', phone: '02044443332', photo: null, document: null, documentType: undefined } });
+  await ok('PUT', '/admin/settings', { token, body: { RequirePhoto: 'yes', RequireDocument: 'yes' } });
+  const gone = await signup('leaver', 'Helper'), gk = '/Users/' + String(gone.user.id).padStart(10, '0'), gd = fs.docs.get(gk).fields.DocID.stringValue;
+  await ok('POST', '/me/delete', { token: gone.token, body: { password: 'password9' } }); assert.ok(!fs.docs.has('/Documents/' + gd));
 });
 test('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອຖືກລັອກ', async () => {
   for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { body: { username: 'vol1', password: 'x' } });

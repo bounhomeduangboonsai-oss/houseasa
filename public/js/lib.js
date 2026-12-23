@@ -62,7 +62,7 @@ export function createApi({ base, getToken, onExpired }) {
       });
     } catch { throw new ApiError(0, 'offline', navigator.onLine === false ? 'ບໍ່ມີອິນເຕີເນັດ ກະລຸນາກວດການເຊື່ອມຕໍ່ ແລ້ວລອງໃໝ່' : 'ຕິດຕໍ່ເຊີບເວີບໍ່ໄດ້ ກະລຸນາລອງໃໝ່'); }
     finally { clearTimeout(t); if (shown) slow(false); }
-    if (res.ok && /csv/.test(res.headers.get('content-type') || '')) return res.blob();
+    if (res.ok && /csv|^image\//.test(res.headers.get('content-type') || '')) return res.blob();
     const j = await res.json().catch(() => null);
     if (res.ok && j !== null) return j;
     const e = new ApiError(res.status, j?.error?.code || 'server', j?.error?.message || 'ເຊີບເວີມີບັນຫາຊົ່ວຄາວ ກະລຸນາລອງໃໝ່');
@@ -126,7 +126,15 @@ export const field = (name, label, { type = 'text', value = '', hint = '', requi
   return html`<div class="field"><label for="${id}">${label}${!required && type !== 'search' && html` <span class="soft">(ບໍ່ບັງຄັບ)</span>`}</label>
     ${type === 'textarea' ? html`<textarea ${common}>${value}</textarea>` : html`<input type="${type}" value="${value}" ${common}>`}${hint && html`<p class="hint" id="${id}-h">${hint}</p>`}</div>`;
 };
-export const choice = (name, legend, options, value) => html`<fieldset class="field"><legend>${legend}</legend><div class="choices">${options.map(([v, l]) => html`<label class="choice"><input type="radio" name="${name}" value="${v}" required${v === value ? new Safe(' checked') : ''}><span>${l}</span></label>`)}</div></fieldset>`;
+export const choice = (name, legend, options, value, required = true) => html`<fieldset class="field"><legend>${legend}${!required && html` <span class="soft">(ບໍ່ບັງຄັບ)</span>`}</legend><div class="choices">${options.map(([v, l]) => html`<label class="choice"><input type="radio" name="${name}" value="${v}"${required && html` required`}${v === value ? new Safe(' checked') : ''}><span>${l}</span></label>`)}</div></fieldset>`;
+/** ເລືອກໄດ້ຫຼາຍຢ່າງ */
+export const checks = (name, legend, options, values = [], hint = '') => html`<fieldset class="field"${hint && html` aria-describedby="c-${name}-h"`}><legend>${legend}</legend>${hint && html`<p class="hint above" id="c-${name}-h">${hint}</p>`}<div class="roles">${options.map(([v, l, d]) => html`<label class="role"><input type="checkbox" name="${name}" value="${v}"${values.includes(v) && html` checked`}><span><strong>${l}</strong>${d}</span></label>`)}</div></fieldset>`;
+export const MODES = [['Online', 'ອອນລາຍ', 'ຊ່ວຍຜ່ານໂທລະສັບ, ວິດີໂອ ຫຼື ຂໍ້ຄວາມ'], ['Offline', 'ອັອບລາຍ', 'ພົບກັນ ຫຼື ໄປຊ່ວຍເຖິງບ່ອນ']];
+export const modeText = (list) => MODES.filter(([v]) => list?.includes(v)).map(([, l]) => l).join(' ແລະ ');
+export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ'];
+export const DOC_STATUS = { Pending: 'ກຳລັງກວດ', Verified: 'ຢືນຢັນແລ້ວ', Rejected: 'ບໍ່ຜ່ານ ກະລຸນາສົ່ງໃໝ່', '': 'ຍັງບໍ່ໄດ້ສົ່ງ' };
+export const verifiedTag = (p) => p?.verified && html`<span class="ok">${icon('shield')}ຢືນຢັນຕົວຕົນແລ້ວ</span>`;
+export const toBase64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('ອ່ານຮູບບໍ່ສຳເລັດ')); r.readAsDataURL(blob); });
 export const GENDERS = [['ຊາຍ', 'ຊາຍ'], ['ຍິງ', 'ຍິງ'], ['ອື່ນໆ', 'ອື່ນໆ']];
 export const empty = (ic, title, text, action = '') => html`<div class="empty">${icon(ic)}<h2>${title}</h2><p>${text}</p>${action}</div>`;
 

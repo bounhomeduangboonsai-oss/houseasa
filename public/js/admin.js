@@ -1,4 +1,4 @@
-import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage } from './lib.js';
+import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage, choice, modeText, DOC_STATUS } from './lib.js';
 import { isNative } from './push.js';
 
 const root = $('#root'), KEY = 'houseasa_admin';
@@ -7,15 +7,15 @@ const setToken = (t) => { token = t; try { t ? sessionStorage.setItem(KEY, t) : 
 const open = createApi({ base: '/api', getToken: () => '', onExpired: () => {} });
 const api = createApi({ base: '/api/admin', getToken: () => token, onExpired: (e) => { setToken(''); toast(e.message, { kind: 'error' }); render(); } });
 const TYPE = { Helper: 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ', Volunteer: 'ອາສາສະໝັກ' };
-const NAV = [['overview', 'gauge', 'ພາບລວມ'], ['members', 'users', 'ສະມາຊິກ'], ['requests', 'list', 'ຄຳຂໍ'], ['posts', 'news', 'ຂ່າວ'], ['texts', 'text', 'ຂໍ້ຄວາມ ແລະ ໂລໂກ້'], ['about', 'info', 'ກ່ຽວກັບໂຄງການ'], ['contacts', 'contact', 'ຊ່ອງທາງຕິດຕໍ່'], ['log', 'log', 'ບັນທຶກການແກ້ໄຂ']];
+const NAV = [['overview', 'gauge', 'ພາບລວມ'], ['members', 'users', 'ສະມາຊິກ'], ['requests', 'list', 'ຄຳຂໍ'], ['posts', 'news', 'ຂ່າວ'], ['project', 'map', 'ຂໍ້ມູນໂຄງການ'], ['texts', 'text', 'ຂໍ້ຄວາມ ແລະ ໂລໂກ້'], ['about', 'info', 'ກ່ຽວກັບໂຄງການ'], ['contacts', 'contact', 'ຊ່ອງທາງຕິດຕໍ່'], ['log', 'log', 'ບັນທຶກການແກ້ໄຂ']];
 let data = {};
 const err = html`<p class="form-error" role="alert"></p>`;
 
 const memberRows = () => {
   const q = ($('#f-q')?.value || '').trim().toLowerCase(), t = $('#type')?.value || '';
-  const list = data.members.filter((m) => (!t || (t === 'Suspended' ? m.status === t : m.userType === t)) && (!q || [m.fullName, m.username, m.phone].some((x) => String(x).toLowerCase().includes(q))));
-  return html`<div class="scroll"><table class="cards"><caption>${list.length} ຄົນ</caption><thead><tr><th>ຊື່</th><th>ປະເພດ</th><th>ເບີໂທ</th><th>ຄະແນນ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>
-    ${list.slice(0, 200).map((m) => html`<tr><td><strong>${m.fullName}</strong><small>${m.username}, ${m.age} ປີ, ${m.gender}</small>${m.status === 'Suspended' && html`<span class="off">ຖືກລະງັບ</span>`}</td><td>${TYPE[m.userType] || m.userType}<small>${m.userType === 'Volunteer' ? 'ຊ່ວຍ ' + m.helped : 'ໄດ້ຮັບ ' + m.received} ຄັ້ງ</small></td><td>${m.phone}</td><td>${stars(m.rating)}</td><td><button type="button" class="btn small" data-do="member" data-id="${m.id}">ຈັດການ<span class="sr"> ${m.fullName}</span></button></td></tr>`)}</tbody></table></div>${list.length > 200 && html`<p class="soft">ສະແດງ 200 ຄົນທຳອິດ. ໃຊ້ຊ່ອງຄົ້ນຫາເພື່ອຊອກຕໍ່.</p>`}`;
+  const list = data.members.filter((m) => (!t || (t === 'Suspended' ? m.status === t : t === 'Pending' ? m.documentStatus === t : m.userType === t)) && (!q || [m.fullName, m.username, m.phone].some((x) => String(x).toLowerCase().includes(q))));
+  return html`<div class="scroll"><table class="cards"><caption>${list.length} ຄົນ</caption><thead><tr><th>ຊື່</th><th>ປະເພດ</th><th>ເບີໂທ</th><th>ເອກະສານ</th><th>ຄະແນນ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>
+    ${list.slice(0, 200).map((m) => html`<tr><td><strong>${m.fullName}</strong><small>${m.username}, ${m.age} ປີ, ${m.gender}</small>${m.status === 'Suspended' && html`<span class="off">ຖືກລະງັບ</span>`}</td><td>${TYPE[m.userType] || m.userType}<small>${m.userType === 'Volunteer' ? 'ຊ່ວຍ ' + m.helped : 'ໄດ້ຮັບ ' + m.received} ຄັ້ງ</small></td><td>${m.phone}<small>${modeText(m.helpModes)}</small></td><td>${DOC_STATUS[m.documentStatus]}<small>${m.documentType}</small></td><td>${stars(m.rating)}</td><td><button type="button" class="btn small" data-do="member" data-id="${m.id}">ຈັດການ<span class="sr"> ${m.fullName}</span></button></td></tr>`)}</tbody></table></div>${list.length > 200 && html`<p class="soft">ສະແດງ 200 ຄົນທຳອິດ. ໃຊ້ຊ່ອງຄົ້ນຫາເພື່ອຊອກຕໍ່.</p>`}`;
 };
 const requestRows = () => {
   const s = $('#status')?.value || '', list = data.requests.filter((r) => !s || r.status === s);
@@ -28,14 +28,14 @@ const views = {
     const o = await api('GET', '/overview'), s = o.system;
     return html`<h1 tabindex="-1">ພາບລວມ</h1>
       <h2>ຄຳຂໍ</h2><dl class="figures"><div><dt>ລໍຖ້າອາສາສະໝັກ</dt><dd>${o.requests.pending}</dd></div><div><dt>ກຳລັງຊ່ວຍເຫຼືອ</dt><dd>${o.requests.accepted}</dd></div><div><dt>ຊ່ວຍສຳເລັດທັງໝົດ</dt><dd>${o.members.helped}</dd></div><div><dt>ຄະແນນສະເລ່ຍ</dt><dd>${o.rating.count ? o.rating.average : '–'}</dd></div></dl>
-      <h2>ສະມາຊິກ</h2><dl class="figures"><div><dt>ອາສາສະໝັກ</dt><dd>${o.members.volunteers}</dd></div><div><dt>ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</dt><dd>${o.members.helpers}</dd></div><div><dt>ອຸປະກອນຮັບແຈ້ງເຕືອນ</dt><dd>${s.devices}</dd></div><div><dt>ເປີດແອັບຢູ່ຕອນນີ້</dt><dd>${s.online}</dd></div></dl>
+      <h2>ສະມາຊິກ</h2><dl class="figures"><div><dt>ອາສາສະໝັກ</dt><dd>${o.members.volunteers}</dd></div><div><dt>ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</dt><dd>${o.members.helpers}</dd></div><div><dt>ລໍຖ້າກວດເອກະສານ</dt><dd>${s.documentsWaiting}</dd></div><div><dt>ອຸປະກອນຮັບແຈ້ງເຕືອນ</dt><dd>${s.devices}</dd></div><div><dt>ເປີດແອັບຢູ່ຕອນນີ້</dt><dd>${s.online}</dd></div></dl>
       ${o.waiting.length > 0 && html`<h2>ລໍຖ້າດົນທີ່ສຸດ</h2><div class="scroll"><table><tbody>${o.waiting.map((r) => html`<tr><td><strong>${r.topic}</strong><small>${r.requester?.name}</small></td><td>${ago(r.createdAt)}</td></tr>`)}</tbody></table></div>`}
       <h2>ລະບົບ</h2><div class="block"><p>${s.database}</p><p>ແຈ້ງເຕືອນແອັບ Android: ${s.androidPush ? 'ພ້ອມໃຊ້' : 'ຍັງບໍ່ໄດ້ຕັ້ງຄ່າ Firebase'}</p><p>${s.retentionDays > 0 ? `ຄຳຂໍທີ່ສຳເລັດ ຫຼື ຍົກເລີກ ຖືກລຶບອັດຕະໂນມັດຫຼັງ ${s.retentionDays} ວັນ` : 'ບໍ່ລຶບຄຳຂໍເກົ່າ'}</p>
         <div class="inline"><button type="button" class="btn small" data-do="reload">${icon('refresh')}ອ່ານຖານຂໍ້ມູນໃໝ່</button>${s.driveFiles > 0 && html`<button type="button" class="btn small primary" data-do="drive">ຍ້າຍ ${s.driveFiles} ໄຟລ໌ອອກຈາກ Google Drive</button>`}</div><p class="hint">ກົດ “ອ່ານຖານຂໍ້ມູນໃໝ່” ຫຼັງຈາກແກ້ຂໍ້ມູນໃນ Firebase Console ໂດຍກົງ.</p></div>`;
   },
   async members() {
     data.members = await api('GET', '/members');
-    return html`<h1 tabindex="-1">ສະມາຊິກ</h1><div class="tools">${field('q', 'ຄົ້ນຫາຊື່ ຫຼື ເບີໂທ', { type: 'search', required: false })}<div><label for="type">ສະແດງ</label><select id="type"><option value="">ທັງໝົດ</option><option value="Volunteer">ອາສາສະໝັກ</option><option value="Helper">ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</option><option value="Suspended">ຖືກລະງັບ</option></select></div>${exporter('members')}</div><div id="rows">${memberRows()}</div>`;
+    return html`<h1 tabindex="-1">ສະມາຊິກ</h1><div class="tools">${field('q', 'ຄົ້ນຫາຊື່ ຫຼື ເບີໂທ', { type: 'search', required: false })}<div><label for="type">ສະແດງ</label><select id="type"><option value="">ທັງໝົດ</option><option value="Volunteer">ອາສາສະໝັກ</option><option value="Helper">ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ</option><option value="Pending">ລໍຖ້າກວດເອກະສານ</option><option value="Suspended">ຖືກລະງັບ</option></select></div>${exporter('members')}</div><div id="rows">${memberRows()}</div>`;
   },
   async requests() {
     data.requests = await api('GET', '/requests');
@@ -47,6 +47,15 @@ const views = {
       ${p?.imageUrl && html`<img class="thumb" src="${p.imageUrl}" alt="ຮູບປັດຈຸບັນ"><label class="tick"><input type="checkbox" name="noImage"><span>ລຶບຮູບນີ້ອອກ</span></label>`}${field('image', p?.imageUrl ? 'ປ່ຽນຮູບ' : 'ຮູບປະກອບ', { type: 'file', accept: 'image/*', required: false })}
       ${!p && html`<label class="tick"><input type="checkbox" name="notify"><span>ສົ່ງແຈ້ງເຕືອນຫາສະມາຊິກທຸກຄົນ</span></label>`}${err}<div class="inline"><button class="btn primary">${p ? 'ບັນທຶກ' : 'ໂພສຂ່າວ'}</button>${p && html`<button type="button" class="btn" data-do="comments" data-id="${p.id}">ຄຳຄິດເຫັນ ${p.comments}</button><button type="button" class="btn plain red" data-do="del-post" data-id="${p.id}">ລຶບຂ່າວ</button>`}</div>${p && html`<div id="cm-${p.id}"></div>`}</form>`;
     return html`<h1 tabindex="-1">ຂ່າວ</h1>${wrap(html`<details class="block"${!data.posts.length && html` open`}><summary>ຂຽນຂ່າວໃໝ່</summary>${form()}</details>`)}${data.posts.map((p) => wrap(html`<details class="block" id="post-${p.id}"><summary>${p.title} <span class="soft">${ago(p.createdAt)}, ${p.likes} ໄລ, ${p.comments} ຄຳຄິດເຫັນ, ${p.shares} ແຊ</span></summary>${form(p)}</details>`))}`;
+  },
+  async project() {
+    const { settings: s } = await open('GET', '/config'), f = (k, l, o = {}) => field(k, l, { value: s[k], required: false, ...o }), link = { type: 'url', placeholder: 'https://' };
+    const yn = [['yes', 'ບັງຄັບ'], ['no', 'ບໍ່ບັງຄັບ']];
+    return html`<h1 tabindex="-1">ຂໍ້ມູນໂຄງການ ແລະ ການລົງທະບຽນ</h1><p class="soft">ຂໍ້ມູນນີ້ສະແດງໃນໜ້າລົງທະບຽນ, ໜ້າເຂົ້າລະບົບ ແລະ ກ່ຽວກັບໂຄງການ. ຊ່ອງທີ່ເປົ່າຫວ່າງຈະບໍ່ສະແດງ.</p><form class="block stack" data-form="texts">
+      <h2>ທີ່ຕັ້ງຂອງໂຄງການ</h2>${f('ProjectAddress', 'ທີ່ຢູ່', { type: 'textarea', rows: 2 })}${f('ProjectMapLink', 'ລິ້ງແຜນທີ່', link)}
+      <h2>ຊ່ອງທາງການຕິດຕໍ່</h2>${f('ContactPhone', 'ເບີໂທ', { type: 'tel' })}${f('ContactWhatsApp', 'ເບີ WhatsApp', { type: 'tel' })}${f('ContactEmail', 'ອີເມວ', { type: 'email' })}
+      <h2>ຊ່ອງທາງການຕິດຕາມ</h2>${f('FacebookLink', 'ລິ້ງ Facebook', link)}${f('TikTokLink', 'ລິ້ງ TikTok', link)}${f('YouTubeLink', 'ລິ້ງ YouTube', link)}${f('WebsiteLink', 'ລິ້ງເວັບໄຊ', link)}
+      <h2>ການລົງທະບຽນ</h2>${choice('RequirePhoto', 'ຮູບຂອງສະມາຊິກ', yn, s.RequirePhoto)}${choice('RequireDocument', 'ເອກະສານອ້າງອີງ', yn, s.RequireDocument)}${err}<button class="btn primary">ບັນທຶກ</button></form>`;
   },
   async texts() {
     const { settings: s } = await open('GET', '/config');
@@ -106,7 +115,7 @@ const forms = {
     if (f.dataset.id) await api('PUT', '/posts/' + f.dataset.id, b); else await api('POST', '/posts', { ...b, notify: !!d.notify });
     toast(f.dataset.id ? 'ບັນທຶກແລ້ວ' : 'ໂພສຂ່າວແລ້ວ'); await render(true);
   },
-  texts: async (d) => { await api('PUT', '/settings', d); toast('ບັນທຶກຂໍ້ຄວາມແລ້ວ'); },
+  texts: async (d) => { await api('PUT', '/settings', d); toast('ບັນທຶກແລ້ວ'); },
   logo: async (d, f) => { await api('PUT', '/settings', { LogoURL: await upload(f.elements.file.files[0], 'image') }); toast('ປ່ຽນໂລໂກ້ແລ້ວ'); await render(true); },
   sound: async (d, f) => { await api('PUT', '/settings', { NotificationSoundURL: await upload(f.elements.file.files[0], 'audio') }); toast('ປ່ຽນສຽງແລ້ວ'); await render(true); },
   about: async (d, f) => { await api(f.dataset.id ? 'PUT' : 'POST', '/about' + (f.dataset.id && '/' + f.dataset.id), d); toast('ບັນທຶກແລ້ວ'); await render(true); },
@@ -117,6 +126,18 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('[data-f
 document.addEventListener('input', (e) => { if (e.target.id === 'f-q' || e.target.id === 'type') $('#rows').innerHTML = memberRows(); if (e.target.id === 'status') $('#rows').innerHTML = requestRows(); });
 
 const yes = async (o, b, fn) => { if (await ask(o)) await busy(b, fn); };
+async function reviewDocument(m, url) {
+  const src = URL.createObjectURL(await api('GET', url + '/document')), d = document.createElement('dialog');
+  d.className = 'wide'; d.setAttribute('aria-labelledby', 'docTitle');
+  d.innerHTML = html`<form method="dialog"><h2 id="docTitle">ເອກະສານຂອງ ${m.fullName}</h2><p>${m.documentType}. ສະຖານະ: ${DOC_STATUS[m.documentStatus]}</p><img class="document" src="${src}" alt="ຮູບ${m.documentType}ຂອງ ${m.fullName}">
+    ${m.documentStatus === 'Pending' && field('note', 'ເຫດຜົນ ຖ້າບໍ່ຜ່ານ', { required: false, maxlength: 200, placeholder: 'ເຊັ່ນ ຮູບມົວ ອ່ານຊື່ບໍ່ໄດ້' })}
+    <div class="actions">${m.documentStatus === 'Pending' ? html`<button class="btn primary" value="ok-drop">ຢືນຢັນ ແລະ ລຶບຮູບເອກະສານ</button><button class="btn" value="ok">ຢືນຢັນ ແລະ ເກັບຮູບໄວ້</button><button class="btn plain red" value="no">ບໍ່ຜ່ານ</button>` : html`<button class="btn" value="ok-drop">ລຶບຮູບເອກະສານ</button>`}<button class="btn plain" value="">ປິດ</button></div></form>`;
+  document.body.append(d); d.showModal();
+  const [v, note] = await new Promise((r) => d.addEventListener('close', () => { const n = $('#f-note', d)?.value || ''; d.remove(); URL.revokeObjectURL(src); r([d.returnValue, n]); }));
+  if (!v) return;
+  await api('POST', url + '/verify', v === 'no' ? { status: 'Rejected', note } : { status: 'Verified', removeImage: v === 'ok-drop' });
+  toast(v === 'no' ? 'ແຈ້ງສະມາຊິກໃຫ້ສົ່ງໃໝ່ແລ້ວ' : 'ຢືນຢັນຕົວຕົນແລ້ວ'); await render(true);
+}
 const actions = {
   retry: () => render(),
   logout: () => { setToken(''); render(); },
@@ -133,10 +154,11 @@ const actions = {
     const m = data.members.find((x) => String(x.id) === b.dataset.id), d = document.createElement('dialog');
     d.setAttribute('aria-labelledby', 'mTitle');
     d.innerHTML = html`<form method="dialog"><div class="person">${avatar(m.photoUrl)}<div><h2 id="mTitle">${m.fullName}</h2><span class="soft">${TYPE[m.userType]}, ສະໝັກ ${String(m.createdAt).slice(0, 10)}</span></div></div>
-      <div class="actions"><button class="btn" value="reset">${icon('key')}ຕັ້ງລະຫັດຜ່ານໃໝ່</button><button class="btn" value="type">${icon('users')}ປ່ຽນເປັນ${TYPE[m.userType === 'Volunteer' ? 'Helper' : 'Volunteer']}</button><button class="btn" value="status">${icon('ban')}${m.status === 'Suspended' ? 'ເປີດໃຊ້ບັນຊີ' : 'ລະງັບບັນຊີ'}</button><button class="btn plain red" value="delete">${icon('trash')}ລຶບບັນຊີຖາວອນ</button><button class="btn plain" value="">ປິດ</button></div></form>`;
+      <div class="actions">${m.hasDocument && html`<button class="btn primary" value="document">${icon('eye')}ເບິ່ງ ແລະ ກວດເອກະສານ</button>`}<button class="btn" value="reset">${icon('key')}ຕັ້ງລະຫັດຜ່ານໃໝ່</button><button class="btn" value="type">${icon('users')}ປ່ຽນເປັນ${TYPE[m.userType === 'Volunteer' ? 'Helper' : 'Volunteer']}</button><button class="btn" value="status">${icon('ban')}${m.status === 'Suspended' ? 'ເປີດໃຊ້ບັນຊີ' : 'ລະງັບບັນຊີ'}</button><button class="btn plain red" value="delete">${icon('trash')}ລຶບບັນຊີຖາວອນ</button><button class="btn plain" value="">ປິດ</button></div></form>`;
     document.body.append(d); d.showModal();
     const v = await new Promise((r) => d.addEventListener('close', () => { d.remove(); b.focus(); r(d.returnValue); }));
     const url = '/members/' + m.id;
+    if (v === 'document') await busy(b, () => reviewDocument(m, url));
     if (v === 'reset') await yes({ title: `ຕັ້ງລະຫັດຜ່ານໃໝ່ໃຫ້ ${m.fullName} ບໍ?`, text: 'ລະຫັດເກົ່າຈະໃຊ້ບໍ່ໄດ້ ແລະ ທຸກອຸປະກອນຕ້ອງເຂົ້າລະບົບໃໝ່. ກວດໃຫ້ແນ່ໃຈວ່າຄົນທີ່ຂໍແມ່ນເຈົ້າຂອງບັນຊີ.', yes: 'ຕັ້ງລະຫັດໃໝ່' }, b, async () => {
       const r = await api('POST', url + '/password');
       await ask({ title: 'ລະຫັດຜ່ານໃໝ່', body: html`<p>ສົ່ງລະຫັດນີ້ໃຫ້ ${m.fullName} ແລະ ບອກໃຫ້ປ່ຽນເອງໃນເມນູ “ຂ້ອຍ”. ມັນຈະບໍ່ສະແດງອີກ.</p><code class="pass">${r.password}</code>`, yes: 'ຈົດໄວ້ແລ້ວ', no: '' });

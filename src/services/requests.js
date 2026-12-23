@@ -1,6 +1,6 @@
 import { bad, forbidden, notFound, conflict, tooMany } from '../lib/errors.js';
 import { same, by, text, oneOf, age, httpUrl, imageUrl, intlPhone } from '../lib/util.js';
-import { GENDERS } from './users.js';
+import { GENDERS, modesOf, verified } from './users.js';
 
 const st = (r) => String(r.Status || '').trim().toLowerCase();
 const LABEL = { pending: 'ລໍຖ້າ', accepted: 'ຮັບແລ້ວ', completed: 'ສຳເລັດ', cancelled: 'ຍົກເລີກ' };
@@ -14,7 +14,7 @@ export function createRequests(ctx) {
     const person = (id, name) => {
       if (!id) return null;
       const u = people.get(String(id));
-      return { name: name || u?.FullName || '', photoUrl: imageUrl(u?.PhotoURL), rating: u ? rate(u) : { average: 0, count: 0 } };
+      return { name: name || u?.FullName || '', photoUrl: imageUrl(u?.PhotoURL), verified: verified(u), helpModes: modesOf(u), rating: u ? rate(u) : { average: 0, count: 0 } };
     };
     return rows.map((r) => ({
       id: r.ID, status: st(r), topic: r.Topic, details: r.Details, age: r.Age, gender: r.Gender,

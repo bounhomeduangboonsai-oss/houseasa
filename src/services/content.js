@@ -7,8 +7,12 @@ export const DEFAULTS = {
   TaglineText: 'ເຮົາອາສາເຊື່ອມຕໍ່ຫົວໃຈ ຊ່ວຍເຫຼືອ ດ້ວຍຄວາມສະໝັກໃຈ',
   FooterText: '© ໂຄງການພວກເຮົາອາສາ ຍິນດີໃຫ້ບໍລິການທຸກຄົນດ້ວຍຄວາມສະໝັກໃຈ',
   WelcomeMessage: 'ຍິນດີຕ້ອນຮັບສູ່ “ເຮົາອາສາ” ເຄືອຂ່າຍແຫ່ງການແບ່ງປັນ. ພື້ນທີ່ເຊື່ອມຕໍ່ລະຫວ່າງຜູ້ຕ້ອງການຄວາມຊ່ວຍເຫຼືອ ແລະ ອາສາສະໝັກ ດ້ວຍຄວາມໄວ້ວາງໃຈ ແລະ ຄວາມປອດໄພ.',
-  PrivacyPolicy: 'ພວກເຮົາເກັບຮັກສາຂໍ້ມູນພຽງທີ່ຈຳເປັນ (ຊື່, ອາຍຸ, ເບີໂທ) ແລະ ປົກປ້ອງຂໍ້ມູນສ່ວນຕົວຂອງທ່ານ. ອາສາສະໝັກເຫັນເບີໂທຂອງທ່ານເພື່ອຕິດຕໍ່ຊ່ວຍເຫຼືອເທົ່ານັ້ນ.',
-  LogoURL: '', NotificationSoundURL: ''
+  PrivacyPolicy: 'ພວກເຮົາເກັບຮັກສາຂໍ້ມູນພຽງທີ່ຈຳເປັນ (ຊື່, ອາຍຸ, ເບີໂທ, ຮູບ ແລະ ເອກະສານອ້າງອີງ) ແລະ ປົກປ້ອງຂໍ້ມູນສ່ວນຕົວຂອງທ່ານ. ອາສາສະໝັກເຫັນເບີໂທຂອງທ່ານເພື່ອຕິດຕໍ່ຊ່ວຍເຫຼືອເທົ່ານັ້ນ. ຮູບເອກະສານອ້າງອີງໃຊ້ເພື່ອຢືນຢັນຕົວຕົນ ແລະ ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນ.',
+  LogoURL: '', NotificationSoundURL: '',
+  // ຂໍ້ມູນໂຄງການ (ສະແດງໃນໜ້າລົງທະບຽນ, ເຂົ້າລະບົບ ແລະ ກ່ຽວກັບໂຄງການ)
+  ProjectAddress: '', ProjectMapLink: '', ContactPhone: '', ContactWhatsApp: '', ContactEmail: '',
+  FacebookLink: '', TikTokLink: '', YouTubeLink: '', WebsiteLink: '',
+  RequirePhoto: 'yes', RequireDocument: 'yes'
 };
 const order = (a, b) => (Number(a.SortOrder) || 0) - (Number(b.SortOrder) || 0) || a.ID - b.ID;
 
@@ -32,8 +36,11 @@ export function createContent(ctx) {
       if (!(k in DEFAULTS)) throw bad('ບໍ່ຮູ້ຈັກຄ່າ: ' + k);
       if (/URL$/.test(k)) { if (v !== '' && !(await files.owned(v, 'admin'))) throw bad('ໄຟລ໌ບໍ່ຖືກຕ້ອງ'); }
       else if (typeof v !== 'string' || v.length > 5000) throw bad('ຂໍ້ຄວາມຍາວເກີນໄປ');
+      else if (/Link$/.test(k) && v.trim() && !httpUrl(v)) throw bad('ລິ້ງຕ້ອງຂຶ້ນຕົ້ນດ້ວຍ https://');
+      else if (/^Require/.test(k) && !['yes', 'no'].includes(v)) throw bad('ຄ່າບໍ່ຖືກຕ້ອງ');
+      else if (k === 'ContactEmail' && v.trim() && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v.trim())) throw bad('ອີເມວບໍ່ຖືກຕ້ອງ');
     }
-    for (const [k, v] of Object.entries(b || {})) await putSetting(k, v);
+    for (const [k, v] of Object.entries(b || {})) await putSetting(k, typeof v === 'string' ? v.trim() : v);
     return settings();
   }
 

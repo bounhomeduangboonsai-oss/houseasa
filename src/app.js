@@ -51,12 +51,13 @@ export function createApp(ctx) {
   });
   const upload = express.raw({ type: () => true, limit: MAX_AUDIO + 1024 });
   const json = express.json({ limit: '64kb' });
-  api.use((req, res, next) => (/\/uploads$/.test(req.path) ? next() : json(req, res, next)));
+  api.use((req, res, next) => (/\/(uploads|document|register)$/.test(req.path) ? next() : json(req, res, next)));
 
   // ---------- ບໍ່ຕ້ອງເຂົ້າສູ່ລະບົບ ----------
   api.get('/config', h(async () => ({ settings: await content.settings(), vapidKey: push.vapidPublicKey, demo: cfg.demo, stats: await users.stats() })));
   api.get('/about', h(async () => ({ topics: await content.about(), contacts: await content.contacts() })));
-  api.post('/auth/register', h((req) => users.register(req.body, ip(req))));
+  const big = express.json({ limit: '9mb' });                       // ມີຮູບ ແລະ ເອກະສານນຳ
+  api.post('/auth/register', (req, res, next) => { if (limiter.hit('regtry:' + ip(req), 3600000) > 150) throw tooMany(); next(); }, big, h((req) => users.register(req.body, ip(req))));
   api.post('/auth/login', h((req) => users.login(req.body, ip(req))));
 
   // ---------- ຜູ້ດູແລ ----------
@@ -69,6 +70,8 @@ export function createApp(ctx) {
   adm.get('/members', h(() => admin.members()));
   adm.patch('/members/:id', h((req) => admin.editMember(id(req), req.body)));
   adm.post('/members/:id/password', h((req) => admin.resetPassword(id(req))));
+  adm.get('/members/:id/document', async (req, res) => { const f = await admin.document(id(req)); res.type(f.mime).send(f.data); });
+  adm.post('/members/:id/verify', h((req) => admin.verify(id(req), req.body)));
   adm.delete('/members/:id', h((req) => admin.removeMember(id(req))));
   adm.get('/requests', h(() => admin.allRequests()));
   adm.post('/requests/:id/cancel', h(async (req) => { const r = await requests.cancel(id(req), null); await admin.audit('ຍົກເລີກຄຳຂໍ', r.Topic); }));
@@ -108,6 +111,7 @@ export function createApp(ctx) {
   u.post('/me/delete', h((req) => users.deleteMe(req.me, req.body)));
   u.post('/me/uploads', (req, res, next) => { const k = 'up:' + req.me.ID; if (limiter.hit(k, 3600000) > 20) throw tooMany(); next(); }, upload,
     h(async (req) => ({ url: await files.save(req.body, 'image', 'u' + req.me.ID) })));
+  u.post('/me/document', (req, res, next) => { if (limiter.hit('doc:' + req.me.ID, 3600000) > 10) throw tooMany(); next(); }, upload, h((req) => users.submitDocument(req.me, req.query.type, req.body)));
   u.post('/push', h((req) => push.register(req.me, req.body)));
   u.post('/push/remove', h((req) => push.unregister(req.me, req.body)));
   u.get('/events', (req, res) => events.add(req.me, res));

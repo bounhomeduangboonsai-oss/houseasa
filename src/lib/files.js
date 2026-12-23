@@ -20,7 +20,7 @@ export function sniff(b) {
   return '';
 }
 
-export function createFiles({ db, now }) {
+export function createFiles({ db, now, cfg }) {
   const be = db.backend, cache = new Map(); let size = 0;
   const remember = (id, f) => {
     if (f.data.length > CACHE_MAX / 4) return;
@@ -28,13 +28,41 @@ export function createFiles({ db, now }) {
     for (const [k, v] of cache) { if (size <= CACHE_MAX) break; cache.delete(k); size -= v.data.length; }
   };
   const idOf = (url) => (/^\/files\/([a-f0-9]{24})$/.exec(String(url || '')) || [])[1];
-  return {
-    async save(buf, kind, owner = '') {
+  // ເອກະສານຢືນຢັນຕົວຕົນ: ເຂົ້າລະຫັດ AES-256-GCM, ຢູ່ collection ແຍກ ແລະ ບໍ່ມີ URL ສາທາລະນະ
+  const secret = crypto.createHmac('sha256', cfg.tokenSecret).update('houseasa-documents-v1').digest();
+  const seal = (b) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secret, iv); const e = Buffer.concat([c.update(b), c.final()]); return Buffer.concat([iv, c.getAuthTag(), e]); };
+  const unseal = (b) => { const d = crypto.createDecipheriv('aes-256-gcm', secret, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]); };
+  function check(buf, kind) {
       const mime = Buffer.isBuffer(buf) ? sniff(buf) : '';
       if (kind === 'image' && !mime.startsWith('image/')) throw bad('ຮອງຮັບສະເພາະຮູບ JPG, PNG, WebP ຫຼື GIF');
       if (kind === 'audio' && !mime.startsWith('audio/')) throw bad('ຮອງຮັບສະເພາະສຽງ MP3, WAV, OGG ຫຼື M4A');
       const max = kind === 'audio' ? MAX_AUDIO : MAX_IMAGE;
       if (buf.length > max) throw bad(`ໄຟລ໌ໃຫຍ່ເກີນໄປ (ສູງສຸດ ${max / 1048576} MB)`);
+      return mime;
+  }
+  return {
+    check,
+    async saveDocument(buf, owner) {
+      const mime = check(buf, 'image'), data = seal(buf), id = crypto.randomBytes(12).toString('hex'), parts = Math.ceil(data.length / CHUNK);
+      for (let i = parts - 1; i >= 0; i--) {
+        const part = data.subarray(i * CHUNK, (i + 1) * CHUNK);
+        await be.create('Documents', i ? `${id}_${i}` : id, i ? { Data: part } : { Mime: mime, Parts: parts, Owner: String(owner), CreatedAt: now(), Data: part });
+      }
+      return id;
+    },
+    async readDocument(id) {
+      const head = /^[a-f0-9]{24}$/.test(id || '') ? await be.get('Documents', id) : null;
+      if (!head) return null;
+      const rest = await Promise.all(Array.from({ length: head.rec.Parts - 1 }, (_, i) => be.get('Documents', `${id}_${i + 1}`)));
+      if (rest.some((r) => !r)) return null;
+      try { return { mime: head.rec.Mime, data: unseal(Buffer.concat([head.rec.Data, ...rest.map((r) => r.rec.Data)])) }; } catch { return null; }   // ກຸນແຈເຊີບເວີປ່ຽນ: ເປີດບໍ່ໄດ້
+    },
+    async dropDocument(id) {
+      const head = /^[a-f0-9]{24}$/.test(id || '') ? await be.get('Documents', id) : null;
+      for (let i = 0; head && i < (head.rec.Parts || 1); i++) await be.remove('Documents', i ? `${id}_${i}` : id);
+    },
+    async save(buf, kind, owner = '') {
+      const mime = check(buf, kind);
       const id = crypto.randomBytes(12).toString('hex'), parts = Math.ceil(buf.length / CHUNK);
       for (let i = parts - 1; i >= 0; i--) {                 // ຂຽນຕອນທຳອິດເປັນອັນສຸດທ້າຍ: ຖ້າມີຕອນທຳອິດ = ຄົບແລ້ວ
         const data = buf.subarray(i * CHUNK, (i + 1) * CHUNK);

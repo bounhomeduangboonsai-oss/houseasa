@@ -1,4 +1,4 @@
-import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage } from './lib.js';
+import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_TYPES, DOC_STATUS, verifiedTag, toBase64 } from './lib.js';
 import { enablePush, disablePush, pushState, isNative } from './push.js';
 
 const root = $('#root');
@@ -29,6 +29,17 @@ const postBar = (p) => html`<div class="bar"><button type="button" class="quiet 
   <a class="quiet" href="#/post/${p.id}">${icon('chat')}ຄຳຄິດເຫັນ ${p.comments}</a>
   <button type="button" class="quiet" id="share-${p.id}" data-do="share" data-id="${p.id}">${icon('share')}ແຊ ${p.shares}</button></div>`;
 const back = (to, label) => html`<a class="back" href="${to}">${icon('back')}${label}</a>`;
+const docFields = (required, cur = '') => html`${choice('documentType', 'ປະເພດເອກະສານອ້າງອີງ', DOC_TYPES.map((t) => [t, t]), cur, required)}
+  ${field('document', 'ຮູບເອກະສານອ້າງອີງ', { type: 'file', accept: 'image/*', required, hint: 'ຖ່າຍໃຫ້ເຫັນທັງໃບ ແລະ ອ່ານຊື່ໄດ້. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນຮູບນີ້ ເພື່ອຢືນຢັນຕົວຕົນ, ສະມາຊິກຄົນອື່ນບໍ່ເຫັນ.' })}`;
+/** ທີ່ຕັ້ງ, ຊ່ອງທາງຕິດຕໍ່ ແລະ ຊ່ອງທາງຕິດຕາມ ຂອງໂຄງການ (ຜູ້ດູແລຕັ້ງຄ່າ) */
+const projectInfo = () => {
+  const s = S.config.settings, digits = (p) => p.replace(/[^\d+]/g, '');
+  const wa = (p) => { const d = p.replace(/\D/g, ''); return p.trim().startsWith('+') || d.startsWith('856') ? d : '856' + d.replace(/^0/, ''); };
+  const row = (label, text, href, act, ic) => html`<li><div class="menu-row"><span>${label}${text && html`<span class="soft">${text}</span>`}</span>${href && html`<a class="btn small" href="${href}"${/^http/.test(href) && html` target="_blank" rel="noopener noreferrer"`}>${icon(ic)}${act}<span class="sr"> ${label}</span></a>`}</div></li>`;
+  const contact = [s.ContactPhone && row('ໂທລະສັບ', s.ContactPhone, 'tel:' + digits(s.ContactPhone), 'ໂທ', 'phone'), s.ContactWhatsApp && row('WhatsApp', s.ContactWhatsApp, 'https://wa.me/' + wa(s.ContactWhatsApp), 'ສົ່ງຂໍ້ຄວາມ', 'chat'), s.ContactEmail && row('ອີເມວ', s.ContactEmail, 'mailto:' + s.ContactEmail, 'ຂຽນອີເມວ', 'text')].filter(Boolean);
+  const follow = [['Facebook', s.FacebookLink], ['TikTok', s.TikTokLink], ['YouTube', s.YouTubeLink], ['ເວັບໄຊ', s.WebsiteLink]].filter(([, u]) => u).map(([l, u]) => row(l, '', u, 'ເປີດ', 'link'));
+  return html`${(s.ProjectAddress || s.ProjectMapLink) && html`<h2>ທີ່ຕັ້ງຂອງໂຄງການ</h2><ul class="menu">${row(s.ProjectAddress || 'ແຜນທີ່', '', s.ProjectMapLink, 'ແຜນທີ່', 'map')}</ul>`}${contact.length > 0 && html`<h2>ຊ່ອງທາງການຕິດຕໍ່</h2><ul class="menu">${contact}</ul>`}${follow.length > 0 && html`<h2>ຊ່ອງທາງການຕິດຕາມ</h2><ul class="menu">${follow}</ul>`}`;
+};
 const Cord = html`<svg class="tie" viewBox="0 0 320 120" aria-hidden="true"><path class="cord-b" d="M52 46C100 116 220 116 268 46"/><path class="cord-t" d="M52 46C100 116 220 116 268 46"/><circle class="a" cx="52" cy="40" r="30"/><circle class="b" cx="268" cy="40" r="30"/><path class="w" d="M52 26a9 9 0 1 1 0 18 9 9 0 0 1 0-18m-17 33c2-9 9-12 17-12s15 3 17 12M268 26a9 9 0 1 1 0 18 9 9 0 0 1 0-18m-17 33c2-9 9-12 17-12s15 3 17 12"/><path class="h" d="M160 114c-14-10-23-18-23-29a11.500 11.500 0 0 1 23-5 11.500 11.500 0 0 1 23 5c0 11-9 19-23 29z"/></svg>`;
 
 // ---------- ໜ້າຕ່າງໆ: ຄືນ {title, body, live, after} ----------
@@ -38,7 +49,7 @@ const guest = {
       ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none' })}${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'current-password' })}
       <p class="form-error" role="alert"></p><button class="btn primary big">ເຂົ້າສູ່ລະບົບ</button>
       <p class="center">ຍັງບໍ່ມີບັນຊີ? <a href="#/register">ສະໝັກສະມາຊິກ</a></p>
-      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form><div id="help"></div>`,
+      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form>${projectInfo()}<div id="help"></div>`,
     after: () => showContacts($('#help')) };
   },
   async register() {
@@ -46,14 +57,17 @@ const guest = {
       <fieldset class="field"><legend>ທ່ານຕ້ອງການ</legend><div class="roles">
         <label class="role help"><input type="radio" name="userType" value="Helper" required>${icon('hand')}<span><strong>ຂໍຄວາມຊ່ວຍເຫຼືອ</strong>ສົ່ງຄຳຂໍ ແລ້ວມີອາສາສະໝັກມາຊ່ວຍ</span></label>
         <label class="role vol"><input type="radio" name="userType" value="Volunteer">${icon('heart')}<span><strong>ເປັນອາສາສະໝັກ</strong>ເບິ່ງຄຳຂໍ ແລະ ຮັບຊ່ວຍເຫຼືອ</span></label></div></fieldset>
+      ${checks('helpModes', 'ຮູບແບບການຊ່ວຍເຫຼືອ', MODES, [], 'ເລືອກໄດ້ທັງສອງ')}
       ${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { autocomplete: 'name', maxlength: 100 })}
       ${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, inputmode: 'numeric' })}${choice('gender', 'ເພດ', GENDERS)}
       ${field('phone', 'ເບີໂທ', { type: 'tel', autocomplete: 'tel', hint: 'ຕົວຢ່າງ 020 5555 1234' })}${field('whatsapp', 'ເບີ WhatsApp', { type: 'tel', required: false, hint: 'ປ້ອນສະເພາະຖ້າຕ່າງຈາກເບີໂທ' })}
+      ${field('photo', 'ຮູບຂອງທ່ານ', { type: 'file', accept: 'image/*', required: S.config.settings.RequirePhoto === 'yes', hint: 'ຮູບໜ້າຊັດເຈນ. ຜູ້ຂໍ ແລະ ອາສາສະໝັກຈະເຫັນຮູບນີ້ ເພື່ອຈື່ກັນໄດ້ຕອນພົບກັນ.' })}
+      ${docFields(S.config.settings.RequireDocument === 'yes')}
       ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none', minlength: 3, maxlength: 40, hint: 'ຢ່າງໜ້ອຍ 3 ຕົວ ບໍ່ມີຍະຫວ່າງ' })}
       ${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'new-password', minlength: 8, hint: 'ຢ່າງໜ້ອຍ 8 ຕົວອັກສອນ' })}
       <details class="policy"><summary>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</summary><p>${S.config.settings.PrivacyPolicy}</p></details>
       <label class="tick"><input type="checkbox" name="acceptPolicy" required><span>ຂ້ອຍຍອມຮັບນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</span></label>
-      <p class="form-error" role="alert"></p><button class="btn primary big">ສະໝັກສະມາຊິກ</button></form>` };
+      <p class="form-error" role="alert"></p><button class="btn primary big">ສະໝັກສະມາຊິກ</button></form>${projectInfo()}` };
   }
 };
 
@@ -66,6 +80,7 @@ const views = {
     return { title: 'ໜ້າຫຼັກ', live: ['requests', 'mine', 'posts'], body: html`
       <header class="hero"><h1 tabindex="-1">ສະບາຍດີ, ${S.me.fullName}</h1><p>${S.config.settings.TaglineText}</p></header>
       ${!vol && html`<a class="ask" href="#/new">${icon('hand')}<span><strong>ຂໍຄວາມຊ່ວຍເຫຼືອ</strong>ບອກວ່າຕ້ອງການຫຍັງ, ໄປໃສ, ເວລາໃດ</span>${icon('next')}</a>`}
+      ${['', 'Rejected'].includes(S.me.documentStatus) && S.config.settings.RequireDocument === 'yes' && html`<div class="nudge">${icon('shield')}<p>${S.me.documentStatus ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ. ກະລຸນາສົ່ງໃໝ່.' : 'ສົ່ງເອກະສານອ້າງອີງ ເພື່ອຢືນຢັນຕົວຕົນຂອງທ່ານ'}</p><a class="btn small" href="#/document">ສົ່ງເອກະສານ</a></div>`}
       ${due.length > 0 && html`<section aria-labelledby="h-due"><h2 id="h-due">ລໍຖ້າທ່ານໃຫ້ຄະແນນ</h2><ul class="list">${due.slice(0, 3).map(rateCard)}</ul></section>`}
       ${push === 'off' && !isNative() && html`<div class="nudge">${icon('bell')}<p>${vol ? 'ຮັບແຈ້ງເຕືອນທັນທີເມື່ອມີຄົນຕ້ອງການຄວາມຊ່ວຍເຫຼືອ' : 'ຮັບແຈ້ງເຕືອນເມື່ອມີອາສາສະໝັກຮັບຄຳຂໍຂອງທ່ານ'}</p><button type="button" class="btn small" data-do="push-on">ເປີດແຈ້ງເຕືອນ</button></div>`}
       ${active.length > 0 && act}
@@ -92,7 +107,7 @@ const views = {
       ${route(r, true)}
       <h2>ລາຍລະອຽດ</h2><p class="pre">${linkify(r.details)}</p>
       <h2>${r.role === 'requester' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍ'}</h2>
-      ${other ? html`<div class="person">${avatar(other.photoUrl)}<div><strong>${other.name}</strong>${r.role !== 'requester' && html`<span class="soft">ອາຍຸ ${r.age} ປີ, ${r.gender}</span>`}${stars(other.rating)}</div></div>` : html`<p class="quietbox">ກຳລັງລໍຖ້າອາສາສະໝັກ. ທ່ານຈະໄດ້ຮັບແຈ້ງເຕືອນເມື່ອມີຄົນຮັບ.</p>`}
+      ${other ? html`<div class="person">${avatar(other.photoUrl)}<div><strong>${other.name}</strong>${r.role !== 'requester' && html`<span class="soft">ອາຍຸ ${r.age} ປີ, ${r.gender}</span>`}${stars(other.rating)}${verifiedTag(other)}${other.helpModes.length > 0 && html`<span class="soft">ຮູບແບບການຊ່ວຍເຫຼືອ: ${modeText(other.helpModes)}</span>`}</div></div>` : html`<p class="quietbox">ກຳລັງລໍຖ້າອາສາສະໝັກ. ທ່ານຈະໄດ້ຮັບແຈ້ງເຕືອນເມື່ອມີຄົນຮັບ.</p>`}
       ${live && other && html`<div id="contact" class="contact"></div>`}
       <div class="actions sticky">
         ${r.role === 'viewer' && html`<button type="button" class="btn primary big" data-do="accept" data-id="${r.id}">${icon('hand')}ຮັບຊ່ວຍເຫຼືອ</button>`}
@@ -142,11 +157,11 @@ const views = {
     const m = S.me, push = await pushState().catch(() => 'unsupported');
     const say = { on: 'ເປີດຢູ່', off: 'ປິດຢູ່', denied: 'ຖືກປິດໃນການຕັ້ງຄ່າຂອງ browser', unsupported: 'browser ນີ້ບໍ່ຮອງຮັບ' }[push];
     const row = (href, ic, l) => html`<li><a href="${href}">${icon(ic)}<span>${l}</span>${icon('next')}</a></li>`;
-    return { title: 'ຂ້ອຍ', body: html`<div class="profile">${avatar(m.photoUrl, 'xl')}<div><h1 tabindex="-1">${m.fullName}</h1><p>${volunteer() ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'}</p></div></div>
+    return { title: 'ຂ້ອຍ', body: html`<div class="profile">${avatar(m.photoUrl, 'xl')}<div><h1 tabindex="-1">${m.fullName}</h1><p>${volunteer() ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'}${m.helpModes.length > 0 && html`, ${modeText(m.helpModes)}`}</p></div></div>
       <dl class="facts two"><div><dt>ຄະແນນ</dt><dd>${stars(m.rating)}</dd></div><div><dt>${volunteer() ? 'ຊ່ວຍສຳເລັດ' : 'ໄດ້ຮັບການຊ່ວຍ'}</dt><dd>${m.helpCount} ຄັ້ງ</dd></div></dl>
       <ul class="menu"><li><div class="menu-row">${icon('bell')}<span>ແຈ້ງເຕືອນ<span class="soft">${say}</span></span>${push === 'off' && html`<button type="button" class="btn small" data-do="push-on">ເປີດ</button>`}${push === 'on' && !isNative() && html`<button type="button" class="btn small" data-do="push-off">ປິດ</button>`}${push === 'on' && isNative() && html`<button type="button" class="btn small" data-do="push-settings">ຕັ້ງຄ່າ</button>`}</div></li>
         ${S.installer && html`<li><button type="button" data-do="install">${icon('download')}<span>ຕິດຕັ້ງແອັບໃນໜ້າຈໍຫຼັກ</span></button></li>`}
-        ${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}
+        ${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/document', 'shield', 'ເອກະສານອ້າງອີງ: ' + DOC_STATUS[m.documentStatus])}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}
         <li><button type="button" data-do="logout">${icon('logout')}<span>ອອກຈາກລະບົບ</span></button></li></ul>
       <p class="center"><a class="soft" href="#/delete">ລຶບບັນຊີຂອງຂ້ອຍ</a></p><p class="center soft">${S.config.settings.FooterText}</p>` };
   },
@@ -155,8 +170,16 @@ const views = {
     return { title: 'ແກ້ໄຂໂປຣໄຟລ໌', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ແກ້ໄຂໂປຣໄຟລ໌</h1><form class="stack" data-form="edit">
       <div class="photo"><span id="pic">${avatar(m.photoUrl, 'xl')}</span><div><label class="btn small" for="photo">${icon('camera')}ເລືອກຮູບ</label><input class="sr" type="file" id="photo" accept="image/*">${m.photoUrl && html`<button type="button" class="btn small plain red" data-do="no-photo">ລຶບຮູບ</button>`}</div></div>
       ${field('fullName', 'ຊື່ ແລະ ນາມສະກຸນ', { value: m.fullName, maxlength: 100 })}${field('age', 'ອາຍຸ', { type: 'number', min: 1, max: 120, value: m.age })}${choice('gender', 'ເພດ', GENDERS, m.gender)}
+      ${checks('helpModes', 'ຮູບແບບການຊ່ວຍເຫຼືອ', MODES, m.helpModes, 'ເລືອກໄດ້ທັງສອງ')}
       ${field('phone', 'ເບີໂທ', { type: 'tel', value: m.phone })}${field('whatsapp', 'ເບີ WhatsApp', { type: 'tel', value: m.whatsapp, required: false })}
       <p class="form-error" role="alert"></p><button class="btn primary big">ບັນທຶກ</button></form>` };
+  },
+  async document() {
+    S.me = await api('GET', '/me');
+    const m = S.me, st = m.documentStatus;
+    return { title: 'ເອກະສານອ້າງອີງ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ເອກະສານອ້າງອີງ</h1>
+      <p><strong>ສະຖານະ: ${DOC_STATUS[st]}</strong>${m.documentType && html`<br><span class="soft">${m.documentType}</span>`}</p>${m.documentNote && html`<p class="quietbox">ເຫດຜົນ: ${m.documentNote}</p>`}
+      ${st === 'Verified' ? html`<p>ທ່ານບໍ່ຕ້ອງສົ່ງຫຍັງອີກ.</p>` : html`<form class="stack" data-form="document">${docFields(true, m.documentType)}<p class="form-error" role="alert"></p><button class="btn primary big">ສົ່ງເອກະສານ</button></form>`}` };
   },
   async password() {
     return { title: 'ປ່ຽນລະຫັດຜ່ານ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ປ່ຽນລະຫັດຜ່ານ</h1><p class="soft">ອຸປະກອນອື່ນທີ່ເຂົ້າລະບົບໄວ້ ຈະຕ້ອງເຂົ້າໃໝ່.</p><form class="stack" data-form="password"><input type="hidden" name="u" autocomplete="username" value="${S.me.username}">
@@ -171,7 +194,7 @@ const views = {
     const a = await api('GET', '/about'), s = S.config.settings, n = S.config.stats;
     return { title: 'ກ່ຽວກັບໂຄງການ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ກ່ຽວກັບໂຄງການ</h1><p class="lead">${s.WelcomeMessage}</p>
       <p>ຕອນນີ້ມີອາສາສະໝັກ ${n.volunteers} ຄົນ ແລະ ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ ${n.helpers} ຄົນ. ຊ່ວຍເຫຼືອສຳເລັດແລ້ວ ${n.helped} ຄັ້ງ.</p>
-      ${a.topics.map((t) => html`<h2>${t.title}</h2><p class="pre">${linkify(t.content)}</p>`)}${contacts(a.contacts)}<h2>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</h2><p class="pre">${s.PrivacyPolicy}</p>
+      ${a.topics.map((t) => html`<h2>${t.title}</h2><p class="pre">${linkify(t.content)}</p>`)}${projectInfo()}${contacts(a.contacts)}<h2>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</h2><p class="pre">${s.PrivacyPolicy}</p>
       <p class="center"><a class="soft" href="/admin">ສຳລັບຜູ້ດູແລລະບົບ</a></p>` };
   }
 };
@@ -183,7 +206,7 @@ const commentList = (list) => (list.length ? html`<ul class="comments">${list.ma
 let page = null, seq = 0;
 const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
 const parse = () => { const [n = '', arg] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return [n || 'home', arg]; };
-const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'password', 'delete', 'about']]];
+const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'document', 'password', 'delete', 'about']]];
 const logo = (cls = '') => html`<img class="logo ${cls}" src="${S.config?.settings.LogoURL || '/icons/icon.svg'}" alt="">`;
 
 function shell() {
@@ -336,13 +359,18 @@ const actions = {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && actions[b.dataset.do]) actions[b.dataset.do](b); });
 $('#skip').addEventListener('click', (e) => { e.preventDefault(); const h = $('#main h1') || $('#main'); h.tabIndex = -1; h.focus(); });
 
+const modesIn = (f) => { const l = new FormData(f).getAll('helpModes'); if (!l.length) { f.elements.helpModes[0].focus(); throw new Error('ກະລຸນາເລືອກຮູບແບບການຊ່ວຍເຫຼືອຢ່າງໜ້ອຍ 1 ຢ່າງ'); } return l; };
+const pick = (f, name, max) => { const x = f.elements[name].files[0]; return x ? shrinkImage(x, max) : null; };
 const forms = {
   login: async (d) => signIn(await api('POST', '/auth/login', d)),
-  register: async (d) => { const r = await api('POST', '/auth/register', { ...d, acceptPolicy: !!d.acceptPolicy }); toast('ສະໝັກສະມາຊິກສຳເລັດ'); await signIn(r); },
+  register: async (d, f) => {
+    const helpModes = modesIn(f), photo = await pick(f, 'photo', 900), document = await pick(f, 'document', 1800);
+    const r = await api('POST', '/auth/register', { ...d, helpModes, photo: photo && await toBase64(photo), document: document && await toBase64(document), acceptPolicy: !!d.acceptPolicy }); toast('ສະໝັກສະມາຊິກສຳເລັດ'); await signIn(r); },
   request: async (d) => { const r = await api('POST', '/requests', d); toast('ສົ່ງຄຳຂໍແລ້ວ ກຳລັງແຈ້ງອາສາສະໝັກ'); go('#/request/' + r.id); },
   rate: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/rating`, { stars: Number(d.stars), comment: d.comment }); toast('ສົ່ງຄະແນນແລ້ວ ຂອບໃຈ'); go('#/requests/history'); },
   comment: async (d, f) => { await api('POST', `/posts/${f.dataset.id}/comments`, d); f.reset(); await reloadComments(); toast('ສົ່ງຄຳຄິດເຫັນແລ້ວ'); },
-  edit: async (d) => { if (S.photo instanceof Blob) d.photoUrl = (await api('POST', '/me/uploads', S.photo)).url; else if (S.photo === '') d.photoUrl = ''; S.me = await api('PATCH', '/me', d); toast('ບັນທຶກແລ້ວ'); go('#/me'); },
+  document: async (d, f) => { S.me = await api('POST', '/me/document?type=' + encodeURIComponent(d.documentType), await pick(f, 'document', 1800)); toast('ສົ່ງເອກະສານແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); go('#/me'); },
+  edit: async (d, f) => { d.helpModes = modesIn(f); if (S.photo instanceof Blob) d.photoUrl = (await api('POST', '/me/uploads', S.photo)).url; else if (S.photo === '') d.photoUrl = ''; S.me = await api('PATCH', '/me', d); toast('ບັນທຶກແລ້ວ'); go('#/me'); },
   password: async (d) => {
     stream?.abort();                                               // ເຊີບເວີຈະຕັດການເຊື່ອມຕໍ່ທີ່ໃຊ້ token ເກົ່າ
     try { const r = await api('POST', '/me/password', d); S.token = r.token; store.set('houseasa_token', r.token); } finally { connect(); }
@@ -351,6 +379,10 @@ const forms = {
 };
 document.addEventListener('submit', (e) => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); submit(f, (d) => forms[f.dataset.form](d, f)); });
 document.addEventListener('change', async (e) => {
+  if (['f-photo', 'f-document'].includes(e.target.id)) {
+    e.target.parentElement.querySelector('.preview')?.remove(); const x = e.target.files[0]; if (!x) return;
+    const im = new Image(); im.className = 'preview'; im.alt = 'ຮູບທີ່ເລືອກ'; im.src = URL.createObjectURL(x); e.target.after(im); return;
+  }
   if (e.target.id !== 'photo' || !e.target.files[0]) return;
   try { S.photo = await shrinkImage(e.target.files[0], 640); $('#pic').innerHTML = html`${avatar(URL.createObjectURL(S.photo), 'xl')}`; toast('ເລືອກຮູບແລ້ວ ກົດບັນທຶກເພື່ອໃຊ້ຮູບນີ້'); } catch (x) { fail(x); }
 });

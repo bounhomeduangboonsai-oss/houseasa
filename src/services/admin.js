@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import { bad, unauthorized, notFound, tooMany } from '../lib/errors.js';
 import { hashPassword, safeEqual, verifyPassword } from '../lib/security.js';
-import { same, oneOf, imageUrl, parseList } from '../lib/util.js';
+import { modesOf } from './users.js';
+import { same, text, oneOf, imageUrl, parseList } from '../lib/util.js';
 
 const TTL = 8 * 3600000;
 
 export function createAdmin(ctx) {
-  const { db, cfg, tokens, limiter, now, users, requests, content, events } = ctx;
+  const { db, cfg, tokens, limiter, now, users, requests, content, events, files, push, background } = ctx;
   const print = () => tokens.fingerprint('admin|' + cfg.adminUser + '|' + (cfg.adminPassword || cfg.adminPassHash));
 
   async function login(b, ip) {
@@ -41,7 +42,7 @@ export function createAdmin(ctx) {
       system: {
         database: cfg.demo ? 'ໂໝດຕົວຢ່າງ (ຂໍ້ມູນຫາຍເມື່ອປິດ)' : 'Firestore: ' + cfg.projectId, androidPush: !!cfg.serviceAccount,
         devices: us.reduce((s, u) => s + parseList(u.FcmTokens).length + parseList(u.WebPush).length, 0), online: events.count(),
-        driveFiles: (await content.driveLinks()).length, retentionDays: cfg.retentionDays
+        documentsWaiting: us.filter((u) => u.DocStatus === 'Pending' && u.Status !== 'Deleted').length, driveFiles: (await content.driveLinks()).length, retentionDays: cfg.retentionDays
       }
     };
   }
@@ -50,6 +51,7 @@ export function createAdmin(ctx) {
     return (await db.all('Users')).filter((u) => u.Status !== 'Deleted').sort((a, b) => b.ID - a.ID).map((u) => ({
       id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
       userType: u.UserType, status: u.Status === 'Suspended' ? 'Suspended' : 'Active', photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
+      helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', hasDocument: !!u.DocID,
       rating: rate(u), helped: Number(u.HelpedCount) || 0, received: Number(u.ReceivedHelpCount) || 0
     }));
   }
@@ -75,14 +77,31 @@ export function createAdmin(ctx) {
     await audit('ຕັ້ງລະຫັດຜ່ານໃໝ່', u.FullName);
     return { password: pass };
   }
+  async function document(id) {
+    const u = await member(id), f = await files.readDocument(u.DocID);
+    if (!f) throw notFound('ບໍ່ມີຮູບເອກະສານ ຫຼື ເປີດບໍ່ໄດ້ ໃຫ້ສະມາຊິກສົ່ງໃໝ່');
+    await audit('ເບິ່ງເອກະສານ', u.FullName, u.DocType);
+    return f;
+  }
+  async function verify(id, b) {
+    const u = await member(id), status = oneOf(b?.status, ['Verified', 'Rejected'], 'ຜົນການກວດ');
+    if (!u.DocType) throw bad('ສະມາຊິກຄົນນີ້ຍັງບໍ່ໄດ້ສົ່ງເອກະສານ');
+    const drop = status === 'Rejected' || b?.removeImage === true;       // ບໍ່ຜ່ານ: ບໍ່ມີເຫດຜົນເກັບຮູບໄວ້
+    await db.update('Users', id, { DocStatus: status, DocNote: status === 'Rejected' ? text(b?.note ?? '', 'ເຫດຜົນ', { min: 0, max: 200 }) : '', ...(drop && { DocID: '' }) });
+    if (drop) await files.dropDocument(u.DocID).catch(() => {});
+    await audit(status === 'Verified' ? 'ຢືນຢັນຕົວຕົນ' : 'ເອກະສານບໍ່ຜ່ານ', u.FullName, drop && status === 'Verified' ? 'ລຶບຮູບເອກະສານແລ້ວ' : '');
+    const msg = status === 'Verified' ? { title: 'ຢືນຢັນຕົວຕົນແລ້ວ', body: 'ເອກະສານຂອງທ່ານຜ່ານການກວດແລ້ວ' } : { title: 'ເອກະສານບໍ່ຜ່ານ', body: 'ກະລຸນາສົ່ງເອກະສານໃໝ່ໃນເມນູ “ຂ້ອຍ”' };
+    events.toUser(id, { type: 'notice', path: '#/document', ...msg });
+    background(push.toUser(id, { type: 'document', path: '#/document', ...msg }));
+  }
   async function removeMember(id) { const u = await member(id); await users.erase(id); await audit('ລຶບສະມາຊິກ', 'ID ' + u.ID); }
 
   const csvCell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   async function exportCsv(what) {
     let head, rows;
     if (what === 'members') {
-      head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ປະເພດ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
-      rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.userType, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
+      head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ປະເພດ', 'ຮູບແບບການຊ່ວຍເຫຼືອ', 'ເອກະສານ', 'ຜົນກວດເອກະສານ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
+      rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.userType, u.helpModes.join(' + '), u.documentType, u.documentStatus, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
     } else {
       head = ['ID', 'ສະຖານະ', 'ຫົວຂໍ້', 'ລາຍລະອຽດ', 'ຜູ້ຂໍ', 'ອາສາສະໝັກ', 'ຕົ້ນທາງ', 'ປາຍທາງ', 'ວັນທີ', 'ເວລາ', 'ສ້າງເມື່ອ', 'ສຳເລັດເມື່ອ'];
       rows = (await db.all('Requests')).map((r) => [r.ID, r.Status, r.Topic, r.Details, r.RequesterName, r.VolunteerName, r.OriginName, r.DestName, r.Date, r.Time, r.CreatedAt, r.CompletedAt]);
@@ -91,5 +110,5 @@ export function createAdmin(ctx) {
     return '\ufeff' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   }
   const allRequests = async () => requests.present((await db.all('Requests')).sort((a, b) => b.ID - a.ID));
-  return { login, authenticate, audit, auditLog, overview, members, editMember, resetPassword, removeMember, exportCsv, allRequests };
+  return { login, authenticate, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
 }

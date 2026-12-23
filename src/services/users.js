@@ -3,6 +3,10 @@ import { hashPassword, verifyPassword } from '../lib/security.js';
 import { same, text, oneOf, age, phone, intlPhone, imageUrl } from '../lib/util.js';
 
 export const GENDERS = ['ຊາຍ', 'ຍິງ', 'ອື່ນໆ'];
+export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ'];
+export const HELP_MODES = ['Online', 'Offline'];
+export const modesOf = (u) => String(u?.HelpModes || '').split(',').filter((m) => HELP_MODES.includes(m));
+export const verified = (u) => u?.DocStatus === 'Verified';
 const TTL = 30 * 24 * 3600000, WINDOW = 15 * 60000;
 const DUP_PHONE = 'ເບີໂທລະສັບນີ້ຖືກລົງທະບຽນແລ້ວ ກະລຸນາໃສ່ເບີອື່ນ';
 
@@ -10,6 +14,16 @@ export function createUsers(ctx) {
   const { db, tokens, limiter, cfg, now, files, events, log } = ctx;
   const issue = (u) => tokens.issue({ t: 'u', id: u.ID, fp: tokens.fingerprint(u.Password), exp: Date.now() + TTL });
   const newPassword = (v) => { const s = text(v, 'ລະຫັດຜ່ານ', { min: 8, max: 100 }); return s; };
+  function helpModes(v) {
+    const list = Array.isArray(v) ? HELP_MODES.filter((m) => v.includes(m)) : [];
+    if (!list.length) throw bad('ກະລຸນາເລືອກຮູບແບບການຊ່ວຍເຫຼືອຢ່າງໜ້ອຍ 1 ຢ່າງ');
+    return list.join(',');
+  }
+  function image(b64, label, required) {
+    if (!b64) { if (required) throw bad(`ກະລຸນາເລືອກ${label}`); return null; }
+    if (typeof b64 !== 'string') throw bad(`${label}ບໍ່ຖືກຕ້ອງ`);
+    const buf = Buffer.from(b64, 'base64'); files.check(buf, 'image'); return buf;
+  }
   const samePhone = (a, b) => { const x = intlPhone(a); return !!x && x === intlPhone(b); };
 
   /** ຄະແນນສະເລ່ຍຂອງທຸກຄົນ ແຍກຕາມບົດບາດ */
@@ -28,7 +42,7 @@ export function createUsers(ctx) {
     return {
       id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
       userType: u.UserType, photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
-      rating: (await ratingMap())(u), helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
+      rating: (await ratingMap())(u), helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', documentNote: u.DocNote || '', helpCount: Number(u.UserType === 'Volunteer' ? u.HelpedCount : u.ReceivedHelpCount) || 0
     };
   }
 
@@ -52,15 +66,31 @@ export function createUsers(ctx) {
       Username: username, Password: '', FullName: text(body?.fullName, 'ຊື່ ແລະ ນາມສະກຸນ', { max: 100 }), Age: age(body?.age),
       Gender: oneOf(body?.gender, GENDERS, 'ເພດ'), Phone: ph, WhatsApp: phone(body?.whatsapp, 'ເບີ WhatsApp', false) || ph,
       UserType: oneOf(body?.userType, ['Helper', 'Volunteer'], 'ປະເພດສະມາຊິກ'), AvgRating: 0, RatingCount: 0, CreatedAt: now(),
-      PhotoURL: '', HelpedCount: 0, ReceivedHelpCount: 0, FcmTokens: '[]', WebPush: '[]', Status: 'Active'
+      PhotoURL: '', HelpedCount: 0, ReceivedHelpCount: 0, FcmTokens: '[]', WebPush: '[]', Status: 'Active',
+      HelpModes: helpModes(body?.helpModes), DocType: '', DocID: '', DocStatus: '', DocNote: ''
     };
+    const rules = await ctx.content.settings();
+    const photo = image(body?.photo, 'ຮູບຂອງທ່ານ', rules.RequirePhoto === 'yes');
+    const doc = image(body?.document, 'ຮູບເອກະສານອ້າງອີງ', rules.RequireDocument === 'yes');
+    const docType = doc ? oneOf(body?.documentType, DOC_TYPES, 'ປະເພດເອກະສານ') : '';
     if (body?.acceptPolicy !== true) throw bad('ກະລຸນາຍອມຮັບນະໂຍບາຍຄວາມເປັນສ່ວນຕົວກ່ອນ');
     rec.Password = await hashPassword(password);
     limiter.hit('reg:' + ip, 3600000);
-    const u = await db.insert('Users', rec, { check: (rows) => {
+    let u = await db.insert('Users', rec, { check: (rows) => {
       if (rows.some((x) => String(x.Username).toLowerCase() === username.toLowerCase())) throw conflict('ຊື່ຜູ້ໃຊ້ນີ້ຖືກໃຊ້ແລ້ວ ກະລຸນາເລືອກຊື່ອື່ນ', 'username_taken');
       if (rows.some((x) => samePhone(x.Phone, ph))) throw conflict(DUP_PHONE, 'phone_taken');
     } });
+    if (photo || doc) {
+      const patch = {};
+      try {
+        if (photo) patch.PhotoURL = await files.save(photo, 'image', 'u' + u.ID);
+        if (doc) Object.assign(patch, { DocID: await files.saveDocument(doc, 'u' + u.ID), DocType: docType, DocStatus: 'Pending' });
+        u = await db.update('Users', u.ID, patch);
+      } catch (e) {                                              // ເກັບຮູບບໍ່ສຳເລັດ: ບໍ່ປະບັນຊີເຄິ່ງໆກາງໆໄວ້
+        await files.drop(patch.PhotoURL).catch(() => {}); await files.dropDocument(patch.DocID).catch(() => {});
+        await db.remove('Users', u.ID); throw e;
+      }
+    }
     return { token: issue(u), user: await profile(u) };
   }
 
@@ -96,6 +126,7 @@ export function createUsers(ctx) {
     if (body.gender !== undefined) patch.Gender = oneOf(body.gender, GENDERS, 'ເພດ');
     if (body.phone !== undefined) patch.Phone = phone(body.phone);
     if (body.whatsapp !== undefined) patch.WhatsApp = phone(body.whatsapp, 'ເບີ WhatsApp', false) || patch.Phone || me.Phone;
+    if (body.helpModes !== undefined) patch.HelpModes = helpModes(body.helpModes);
     if (body.photoUrl !== undefined) {
       if (body.photoUrl && !(await files.owned(body.photoUrl, 'u' + me.ID))) throw bad('ຮູບບໍ່ຖືກຕ້ອງ');
       patch.PhotoURL = body.photoUrl || '';
@@ -105,6 +136,15 @@ export function createUsers(ctx) {
       return db.update('Users', me.ID, patch);
     });
     if (patch.PhotoURL !== undefined && me.PhotoURL !== patch.PhotoURL) await files.drop(me.PhotoURL).catch(() => {});
+    return profile(u);
+  }
+
+  /** ສົ່ງເອກະສານໃໝ່ (ສະມາຊິກເກົ່າ ຫຼື ເອກະສານບໍ່ຜ່ານ) */
+  async function submitDocument(me, type, buf) {
+    oneOf(type, DOC_TYPES, 'ປະເພດເອກະສານ');
+    const id = await files.saveDocument(buf, 'u' + me.ID);
+    const u = await db.update('Users', me.ID, { DocType: type, DocID: id, DocStatus: 'Pending', DocNote: '' });
+    await files.dropDocument(me.DocID).catch(() => {});
     return profile(u);
   }
 
@@ -132,7 +172,8 @@ export function createUsers(ctx) {
     }
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (x) => same(x.UserID, id));
     await files.drop(u.PhotoURL).catch(() => {});
-    await db.update('Users', id, { Username: '', Password: '', FullName: 'ບັນຊີທີ່ລຶບແລ້ວ', Age: '', Gender: '', Phone: '', WhatsApp: '', PhotoURL: '', FcmTokens: '[]', WebPush: '[]', UserType: 'Deleted', Status: 'Deleted' });
+    await files.dropDocument(u.DocID).catch(() => {});
+    await db.update('Users', id, { Username: '', Password: '', FullName: 'ບັນຊີທີ່ລຶບແລ້ວ', Age: '', Gender: '', Phone: '', WhatsApp: '', PhotoURL: '', HelpModes: '', DocType: '', DocID: '', DocStatus: '', DocNote: '', FcmTokens: '[]', WebPush: '[]', UserType: 'Deleted', Status: 'Deleted' });
     events.kick(id); events.toVolunteers({ type: 'requests' }); events.toAll({ type: 'posts' });
   }
   async function deleteMe(me, body) { await checkPassword(me, body?.password); await erase(me.ID); }
@@ -142,5 +183,5 @@ export function createUsers(ctx) {
     const n = (t) => us.filter((u) => u.UserType === t).length;
     return { helpers: n('Helper'), volunteers: n('Volunteer'), total: us.length, helped: us.reduce((s, u) => s + (Number(u.HelpedCount) || 0), 0) };
   }
-  return { register, login, authenticate, profile, ratingMap, updateMe, changePassword, deleteMe, erase, stats };
+  return { register, login, authenticate, profile, ratingMap, updateMe, submitDocument, changePassword, deleteMe, erase, stats };
 }

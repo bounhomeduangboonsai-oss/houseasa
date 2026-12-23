@@ -12,6 +12,7 @@ export const DEFAULTS = {
   // ຂໍ້ມູນໂຄງການ (ສະແດງໃນໜ້າລົງທະບຽນ, ເຂົ້າລະບົບ ແລະ ກ່ຽວກັບໂຄງການ)
   ProjectAddress: '', ProjectMapLink: '', ContactPhone: '', ContactWhatsApp: '', ContactEmail: '',
   FacebookLink: '', TikTokLink: '', YouTubeLink: '', WebsiteLink: '',
+  CertSigner: '', CertSignerTitle: '',
   RequirePhoto: 'yes', RequireDocument: 'yes', VerifyVolunteers: 'yes'
 };
 const order = (a, b) => (Number(a.SortOrder) || 0) - (Number(b.SortOrder) || 0) || a.ID - b.ID;

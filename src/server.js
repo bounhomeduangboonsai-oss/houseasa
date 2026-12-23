@@ -22,6 +22,9 @@ if (!cfg.demo) { ctx.background(ctx.users.stats().then((s) => ctx.log.info('data
 setInterval(cleanup, 6 * 3600000).unref();
 const backup = () => ctx.background(ctx.backup.daily().catch((e) => ctx.log.error('backup', 'ສຳຮອງຂໍ້ມູນບໍ່ສຳເລັດ: ' + e.message)));
 backup();
+const remind = () => ctx.background(ctx.impact.remind());
+remind();
+setInterval(remind, 5 * 60000).unref();
 setInterval(backup, 3600000).unref();
 
 async function stop() {

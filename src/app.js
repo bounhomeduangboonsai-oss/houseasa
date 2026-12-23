@@ -9,7 +9,7 @@ import { MAX_AUDIO } from './lib/files.js';
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 export function createApp(ctx) {
-  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports, chat } = ctx;
+  const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports, chat, impact } = ctx;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', cfg.trustProxy);
@@ -62,6 +62,8 @@ export function createApp(ctx) {
   api.post('/auth/register', (req, res, next) => { if (limiter.hit('regtry:' + ip(req), 3600000) > 150) throw tooMany(); next(); }, big, h((req) => users.register(req.body, ip(req))));
   api.post('/auth/login', h((req) => users.login(req.body, ip(req))));
 
+  api.get('/certificates/:code', h((req) => { if (limiter.hit('cert:' + ip(req), 3600000) > 100) throw tooMany(); return impact.verify(req.params.code); }));
+
   // ---------- ຜູ້ດູແລ ----------
   api.post('/admin/login', h((req) => admin.login(req.body, ip(req))));
   const adm = express.Router();
@@ -78,6 +80,10 @@ export function createApp(ctx) {
   adm.post('/reports/:id/close', h((req) => admin.closeReport(id(req), req.body)));
   adm.get('/reports/:id/messages', h((req) => admin.reportMessages(id(req))));
   adm.get('/reports/:id/messages/:message/voice', media((req) => reports.voice(id(req), req.params.message)));
+  adm.get('/certificates', h(() => impact.list()));
+  adm.post('/certificates/:id', h((req) => admin.decideCertificate(id(req), req.body)));
+  adm.patch('/service/:id', h((req) => admin.setHours(id(req), req.body)));
+  adm.get('/monthly', h((req) => impact.reports(req.query.month)));
   adm.get('/backups', h(() => backup.list()));
   adm.post('/backups', act('ສຳຮອງຂໍ້ມູນ', () => backup.create('manual', '', true).then(() => null), () => ''));
   adm.get('/backups/:id', h((req) => backup.preview(id(req))));
@@ -143,13 +149,15 @@ export function createApp(ctx) {
   u.post('/requests/:id/accept', h((req) => requests.accept(req.me, id(req))));
   u.post('/requests/:id/release', h((req) => requests.release(req.me, id(req))));
   u.post('/requests/:id/cancel', h(async (req) => { await requests.cancel(id(req), req.me); }));
-  u.post('/requests/:id/complete', h((req) => requests.complete(req.me, id(req))));
+  u.post('/requests/:id/complete', h((req) => requests.complete(req.me, id(req), req.body)));
   u.get('/requests/:id/voice', media((req) => requests.voice(req.me, id(req))));
   u.get('/requests/:id/messages', h((req) => chat.list(req.me, id(req))));
   u.post('/requests/:id/messages', h((req) => chat.send(req.me, id(req), req.body)));
   u.get('/requests/:id/messages/:message/voice', media((req) => chat.voice(req.me, id(req), req.params.message)));
   u.post('/requests/:id/report', h((req) => reports.create(req.me, id(req), req.body)));
   u.post('/requests/:id/rating', h((req) => requests.rate(req.me, id(req), req.body)));
+  u.get('/me/service', h((req) => impact.mine(req.me)));
+  u.post('/me/certificates', h((req) => impact.request(req.me)));
   u.get('/posts', h((req) => content.posts(req.me.ID)));
   u.put('/posts/:id/like', h((req) => { if (typeof req.body?.liked !== 'boolean') throw bad('ຂໍ້ມູນບໍ່ຖືກຕ້ອງ'); return content.like(req.me, id(req), req.body.liked); }));
   u.post('/posts/:id/share', h((req) => content.share(req.me, id(req))));

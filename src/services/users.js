@@ -95,6 +95,7 @@ export function createUsers(ctx) {
         await db.remove('Users', u.ID); throw e;
       }
     }
+    ctx.impact.count({ [u.UserType === 'Volunteer' ? 'NewVolunteers' : 'NewHelpers']: 1 });
     ctx.admin.alert({ title: doc ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${u.FullName} (${u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members' });
     return { token: issue(u), user: await profile(u) };
   }
@@ -177,6 +178,7 @@ export function createUsers(ctx) {
       if (same(r.RequesterID, id)) await ctx.requests.drop(r);
       else if (same(r.VolunteerID, id)) await db.update('Requests', r.ID, { VolunteerName: 'ບັນຊີທີ່ລຶບແລ້ວ' });
     }
+    await ctx.impact.forget(id);
     await ctx.chat.drop((m) => same(m.SenderID, id) || same(m.ToID, id));
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (x) => same(x.UserID, id));
     await files.drop(u.PhotoURL).catch(() => {});

@@ -1,4 +1,5 @@
-import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_TYPES, DOC_STATUS, verifiedTag, toBase64 } from './lib.js';
+import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_TYPES, DOC_STATUS, verifiedTag, toBase64, hoursField } from './lib.js';
+import { drawCertificate, longDay } from './certificate.js';
 import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
 import { enablePush, disablePush, pushState, isNative } from './push.js';
 
@@ -42,6 +43,7 @@ function requestNeeds() {
   for (const k of ['originName', 'destName']) f.elements[k].required = !voice && !online;
   $$('.place', f).forEach((p) => { p.hidden = online; });
 }
+const calendar = (r) => { const t = Date.parse(`${r.date}T${r.time}:00Z`) - 7 * 3600000, f = (x) => new Date(x).toISOString().replace(/[-:]|\.\d{3}/g, ''); return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('ນັດໝາຍ ເຮົາອາສາ')}&dates=${f(t)}/${f(t + 3600000)}`; };
 const waitVerify = () => {
   const st = S.me.documentStatus;
   return html`<div class="nudge">${icon('shield')}<p><strong>${st === 'Pending' ? 'ຜູ້ດູແລກຳລັງກວດເອກະສານຂອງທ່ານ' : st === 'Rejected' ? 'ເອກະສານຂອງທ່ານບໍ່ຜ່ານ' : 'ກະລຸນາສົ່ງເອກະສານອ້າງອີງກ່ອນ'}</strong><br>ເພື່ອຄວາມປອດໄພຂອງຜູ້ຂໍ ທ່ານຈະເບິ່ງ ແລະ ຮັບຄຳຂໍໄດ້ຫຼັງຈາກຜ່ານການກວດ.${st === 'Pending' && ' ພວກເຮົາຈະແຈ້ງທ່ານ.'}</p>${st !== 'Pending' && html`<a class="btn small" href="#/document">ສົ່ງເອກະສານ</a>`}</div>`;
@@ -60,7 +62,22 @@ const projectInfo = () => {
 const Cord = html`<svg class="tie" viewBox="0 0 320 120" aria-hidden="true"><path class="cord-b" d="M52 46C100 116 220 116 268 46"/><path class="cord-t" d="M52 46C100 116 220 116 268 46"/><circle class="a" cx="52" cy="40" r="30"/><circle class="b" cx="268" cy="40" r="30"/><path class="w" d="M52 26a9 9 0 1 1 0 18 9 9 0 0 1 0-18m-17 33c2-9 9-12 17-12s15 3 17 12M268 26a9 9 0 1 1 0 18 9 9 0 0 1 0-18m-17 33c2-9 9-12 17-12s15 3 17 12"/><path class="h" d="M160 114c-14-10-23-18-23-29a11.500 11.500 0 0 1 23-5 11.500 11.500 0 0 1 23 5c0 11-9 19-23 29z"/></svg>`;
 
 // ---------- ໜ້າຕ່າງໆ: ຄືນ {title, body, live, after} ----------
+/** ໜ້າໃບຢັ້ງຢືນ: ເປີດໄດ້ທຸກຄົນທີ່ມີລິ້ງ */
+const verifyView = async (code) => {
+  const c = await api('GET', '/certificates/' + encodeURIComponent(code || '')), link = location.origin + '/#/verify/' + c.code;
+  return { title: 'ໃບຢັ້ງຢືນ ' + c.name, wide: true, body: html`${S.me && back('#/service', 'ຊົ່ວໂມງອາສາ')}<h1 tabindex="-1">ໃບຢັ້ງຢືນຖືກຕ້ອງ</h1>
+    <p class="idok">${icon('shield')}ອອກໂດຍໂຄງການ ເຮົາອາສາ</p>
+    <dl class="facts"><div><dt>ຊື່</dt><dd>${c.name}</dd></div><div><dt>ຊ່ວຍເຫຼືອ</dt><dd>${c.jobs} ຄັ້ງ, ${c.hours} ຊົ່ວໂມງ</dd></div><div><dt>ໄລຍະເວລາ</dt><dd>${longDay(c.from)}${c.from !== c.to && ` ຫາ ${longDay(c.to)}`}</dd></div><div><dt>ວັນທີອອກ</dt><dd>${longDay(c.issuedAt)}</dd></div><div><dt>ລະຫັດ</dt><dd>${c.code}</dd></div></dl>
+    <div id="cert" class="cert"></div>
+    <div class="actions">${isNative() ? html`<button type="button" class="btn primary" data-do="cert-share" data-link="${link}" data-name="${c.name}">${icon('share')}ສົ່ງລິ້ງໃບຢັ້ງຢືນ</button><p class="hint">ເປີດລິ້ງໃນ Chrome ເພື່ອດາວໂຫຼດ ຫຼື ພິມ.</p>` : html`<a class="btn primary" id="cert-file" hidden>${icon('download')}ດາວໂຫຼດຮູບໃບຢັ້ງຢືນ</a><button type="button" class="btn" data-do="print">ພິມ</button><button type="button" class="btn plain" data-do="cert-share" data-link="${link}" data-name="${c.name}">${icon('share')}ແຊລິ້ງ</button>`}</div>`,
+  after: async () => {
+    const blob = await drawCertificate(c, { logo: S.config.settings.LogoURL || '/icons/icon.svg', address: link.replace(/^https?:\/\//, '') }), box = $('#cert'); if (!box || !blob) return;
+    const url = URL.createObjectURL(blob); box.innerHTML = html`<img src="${url}" alt="ໃບຢັ້ງຢືນຂອງ ${c.name}">`;
+    const a = $('#cert-file'); if (a) { a.href = url; a.download = `houseasa-certificate-${c.code}.png`; a.hidden = false; }
+  } };
+};
 const guest = {
+  verify: verifyView,
   async login() {
     return { title: 'ເຂົ້າສູ່ລະບົບ', body: html`<form class="stack" data-form="login"><h1 tabindex="-1">ເຂົ້າສູ່ລະບົບ</h1>
       ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none' })}${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'current-password' })}
@@ -124,6 +141,7 @@ const views = {
     return { title: r.topic, live: ['requests', 'mine'], body: html`${back('#/requests', 'ກັບຄືນ')}<h1 tabindex="-1">${r.topic}</h1>
       ${progress(r)}
       <dl class="facts"><div><dt>${icon('clock')}ວັນເວລາ</dt><dd>${when(r)}</dd></div><div><dt>${icon('hand')}ຮູບແບບ</dt><dd>${modeText([r.mode])}</dd></div></dl>
+      ${r.status === 'accepted' && html`<p class="soft">ພວກເຮົາຈະເຕືອນທ່ານທັງສອງກ່ອນເວລານັດ 1 ຊົ່ວໂມງ. <a href="${calendar(r)}" target="_blank" rel="noopener noreferrer">ເພີ່ມໃສ່ Google ປະຕິທິນ</a></p>`}
       ${route(r, true)}
       <h2>ລາຍລະອຽດ</h2>${r.voice && player(`/requests/${r.id}/voice`, 'ທີ່ຜູ້ຂໍອັດໄວ້')}${r.details && html`<p class="pre">${linkify(r.details)}</p>`}
       <h2>${r.role === 'requester' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍ'}</h2>
@@ -166,6 +184,15 @@ const views = {
       ${c.open ? html`<form class="stack say" data-form="message" data-id="${id}">${field('text', 'ຂຽນຂໍ້ຄວາມ', { type: 'textarea', rows: 2, maxlength: 1000, required: false })}${recorder('ຫຼື ສົ່ງເປັນສຽງ ສູງສຸດ 2 ນາທີ')}<p class="form-error" role="alert"></p><button class="btn primary big">${icon('send')}ສົ່ງ</button></form>` : html`<p class="quietbox">ວຽກນີ້ຈົບແລ້ວ ຈຶ່ງສົ່ງຂໍ້ຄວາມອີກບໍ່ໄດ້.</p>`}`,
     after: () => { const l = $('#log').lastElementChild; if (l && c.messages.length > 4) l.scrollIntoView({ block: 'center' }); } };
   },
+  verify: verifyView,
+  async service() {
+    if (!volunteer()) { go('#/me'); return null; }
+    const v = await api('GET', '/me/service'), say = { Pending: 'ລໍຖ້າຜູ້ດູແລອະນຸມັດ', Rejected: 'ບໍ່ໄດ້ອອກ', Revoked: 'ຖືກຍົກເລີກ' };
+    return { title: 'ຊົ່ວໂມງອາສາ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ຊົ່ວໂມງອາສາ</h1><p class="total"><strong>${v.hours}</strong> ຊົ່ວໂມງ ຈາກ ${v.jobs.length} ຄັ້ງ</p>
+      <h2>ໃບຢັ້ງຢືນ</h2>${v.certificates.length > 0 && html`<ul class="menu">${v.certificates.map((c) => html`<li>${c.code ? html`<a href="#/verify/${c.code}">${icon('shield')}<span>${c.hours} ຊົ່ວໂມງ<span class="soft">ອອກວັນທີ ${longDay(c.issuedAt)}</span></span>${icon('next')}</a>` : html`<div class="menu-row"><span>${say[c.status]}<span class="soft">ຂໍວັນທີ ${longDay(c.requestedAt)}${c.note && html`. ${c.note}`}</span></span></div>`}</li>`)}</ul>`}
+      ${v.canRequest ? html`<button type="button" class="btn primary" data-do="cert-ask">ຂໍໃບຢັ້ງຢືນ</button><p class="hint">ໃຊ້ສະແດງໃຫ້ມະຫາວິທະຍາໄລ ຫຼື ບ່ອນເຮັດວຽກ. ຜູ້ດູແລຈະກວດຊົ່ວໂມງກ່ອນອອກໃຫ້.</p>` : !v.certificates.length && html`<p class="soft">ຊ່ວຍເຫຼືອສຳເລັດຢ່າງໜ້ອຍ 1 ຄັ້ງ ແລ້ວຈຶ່ງຂໍໃບຢັ້ງຢືນໄດ້.</p>`}
+      ${v.jobs.length > 0 && html`<h2>ລາຍການ</h2><ul class="menu">${v.jobs.map((j) => html`<li><div class="menu-row"><span>${longDay(j.date)}<span class="soft">${modeText([j.mode])}${!j.confirmed && ', ຜູ້ຂໍຍັງບໍ່ທັນຢືນຢັນ'}</span></span><strong>${j.hours || '–'} ຊມ</strong></div></li>`)}</ul>`}` };
+  },
   async report(id) {
     const r = await api('GET', '/requests/' + id), o = r.role === 'requester' ? r.volunteer : r.requester; if (!o) { go('#/request/' + id); return null; }
     return { title: 'ລາຍງານບັນຫາ', body: html`${back('#/request/' + id, 'ກັບຄືນ')}<h1 tabindex="-1">ລາຍງານບັນຫາ</h1><p>ກ່ຽວກັບ <strong>${o.name}</strong> ໃນຄຳຂໍ “${r.topic}”. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນລາຍງານນີ້, ${o.name} ຈະບໍ່ເຫັນ. ຜູ້ດູແລຈະເບິ່ງຂໍ້ຄວາມລະຫວ່າງທ່ານທັງສອງໃນຄຳຂໍນີ້ໄດ້ ເພື່ອກວດສອບ.</p>
@@ -178,6 +205,7 @@ const views = {
     const o = r.role === 'requester' ? r.volunteer : r.requester;
     return { title: 'ໃຫ້ຄະແນນ', body: html`${back('#/request/' + id, 'ກັບຄືນ')}<h1 tabindex="-1">ໃຫ້ຄະແນນ ${o.name}</h1><p class="soft">${r.topic}</p>
       <form class="stack" data-form="rate" data-id="${id}"><fieldset class="starpick"><legend>ການຊ່ວຍເຫຼືອຄັ້ງນີ້ເປັນແນວໃດ</legend><div>${[1, 2, 3, 4, 5].map((n) => html`<label><input type="radio" name="stars" value="${n}" required>${icon('star', 'fill')}<span class="sr">${n} ດາວ</span></label>`)}</div></fieldset>
+      ${r.role === 'requester' && hoursField(r.hours || 1, r.hours ? 'ອາສາສະໝັກບັນທຶກໄວ້. ແກ້ໄດ້ຖ້າບໍ່ຖືກ.' : 'ໃຊ້ນັບຊົ່ວໂມງອາສາໃຫ້ອາສາສະໝັກ')}
       ${field('comment', 'ຄຳຄິດເຫັນ', { type: 'textarea', required: false, maxlength: 500, rows: 3 })}<p class="form-error" role="alert"></p><button class="btn primary big">ສົ່ງຄະແນນ</button></form>` };
   },
   async news() {
@@ -200,7 +228,7 @@ const views = {
       <dl class="facts two"><div><dt>ຄະແນນ</dt><dd>${stars(m.rating)}</dd></div><div><dt>${volunteer() ? 'ຊ່ວຍສຳເລັດ' : 'ໄດ້ຮັບການຊ່ວຍ'}</dt><dd>${m.helpCount} ຄັ້ງ</dd></div></dl>
       <ul class="menu"><li><div class="menu-row">${icon('bell')}<span>ແຈ້ງເຕືອນ<span class="soft">${say}</span></span>${push === 'off' && html`<button type="button" class="btn small" data-do="push-on">ເປີດ</button>`}${push === 'on' && !isNative() && html`<button type="button" class="btn small" data-do="push-off">ປິດ</button>`}${push === 'on' && isNative() && html`<button type="button" class="btn small" data-do="push-settings">ຕັ້ງຄ່າ</button>`}</div></li>
         ${S.installer && html`<li><button type="button" data-do="install">${icon('download')}<span>ຕິດຕັ້ງແອັບໃນໜ້າຈໍຫຼັກ</span></button></li>`}
-        ${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/document', 'shield', 'ເອກະສານອ້າງອີງ: ' + DOC_STATUS[m.documentStatus])}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}
+        ${volunteer() && row('#/service', 'clock', 'ຊົ່ວໂມງອາສາ ແລະ ໃບຢັ້ງຢືນ')}${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/document', 'shield', 'ເອກະສານອ້າງອີງ: ' + DOC_STATUS[m.documentStatus])}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}
         <li><button type="button" data-do="logout">${icon('logout')}<span>ອອກຈາກລະບົບ</span></button></li></ul>
       <p class="center"><a class="soft" href="#/delete">ລຶບບັນຊີຂອງຂ້ອຍ</a></p><p class="center soft">${S.config.settings.FooterText}</p>` };
   },
@@ -246,7 +274,7 @@ const commentList = (list) => (list.length ? html`<ul class="comments">${list.ma
 let page = null, seq = 0;
 const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
 const parse = () => { const [n = '', arg] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return [n || 'home', arg]; };
-const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate', 'report', 'chat']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'document', 'password', 'delete', 'about']]];
+const NAV = () => [['#/', 'home', 'ໜ້າຫຼັກ', ['home', 'new']], ['#/requests', 'hand', volunteer() ? 'ວຽກ' : 'ຄຳຂໍ', ['requests', 'request', 'rate', 'report', 'chat']], ['#/news', 'news', 'ຂ່າວ', ['news', 'post']], ['#/me', 'user', 'ຂ້ອຍ', ['me', 'edit', 'document', 'password', 'delete', 'about', 'service', 'verify']]];
 const logo = (cls = '') => html`<img class="logo ${cls}" src="${S.config?.settings.LogoURL || '/icons/icon.svg'}" alt="">`;
 
 function shell() {
@@ -276,7 +304,7 @@ async function render({ refresh = false } = {}) {
   if (my !== seq || !v) return;
   const focusId = refresh && main.contains(document.activeElement) ? document.activeElement.id : '';
   page = { ...v, name, arg };
-  main.innerHTML = html`<div class="view v-${name}">${v.body}</div>`;
+  main.innerHTML = html`<div class="view v-${name}${v.wide ? ' wide' : ''}">${v.body}</div>`;
   document.title = v.title + ' | ເຮົາອາສາ';
   paintNav(name);
   if (refresh) { if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true }); }
@@ -360,6 +388,12 @@ const post = (id) => page?.data?.posts?.find((p) => String(p.id) === String(id))
 const repaint = (p) => { const el = document.getElementById('like-' + p.id)?.closest('.bar'); if (!el) return; const f = document.activeElement?.id; el.outerHTML = html`${postBar(p)}`; if (f) document.getElementById(f)?.focus(); };
 const actions = {
   retry: () => render(),
+  print: () => window.print(),
+  'cert-ask': async (b) => { if (await ask({ title: 'ຂໍໃບຢັ້ງຢືນບໍ?', text: `ຊື່ໃນໃບຢັ້ງຢືນຈະເປັນ “${S.me.fullName}”. ຖ້າຊື່ບໍ່ຖືກ ໃຫ້ແກ້ໃນໂປຣໄຟລ໌ກ່ອນ. ໃຜທີ່ມີລິ້ງໃບຢັ້ງຢືນຈະເຫັນຊື່ ແລະ ຊົ່ວໂມງຂອງທ່ານ.`, yes: 'ຂໍໃບຢັ້ງຢືນ' })) await busy(b, async () => { await api('POST', '/me/certificates'); toast('ສົ່ງຄຳຂໍແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); await render(); }); },
+  'cert-share': async (b) => {
+    const { link, name } = b.dataset, t = `ໃບຢັ້ງຢືນອາສາສະໝັກ ${name}`;
+    try { if (isNative()) window.HouseAsaNative.shareText(t, t + '\n' + link); else if (navigator.share) await navigator.share({ title: t, url: link }); else { await navigator.clipboard.writeText(link); toast('ຄັດລອກລິ້ງແລ້ວ'); } } catch (e) { if (e.name !== 'AbortError') toast('ແຊບໍ່ສຳເລັດ', { kind: 'error' }); }
+  },
   rec: (b) => toggleRecord(b, requestNeeds),
   'rec-drop': () => dropTake(requestNeeds),
   play: (b) => play(b, api),
@@ -375,8 +409,9 @@ const actions = {
     await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/accept`); toast('ຮັບຊ່ວຍເຫຼືອແລ້ວ ກະລຸນາຕິດຕໍ່ຜູ້ຂໍ'); }); await render();
   },
   complete: async (b) => {
-    if (!await ask({ title: 'ວຽກນີ້ສຳເລັດແລ້ວບໍ?', text: 'ຫຼັງຈາກນີ້ ທັງສອງຝ່າຍສາມາດໃຫ້ຄະແນນກັນໄດ້.', yes: 'ສຳເລັດແລ້ວ' })) return;
-    await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/complete`); toast('ສຳເລັດແລ້ວ ຂອບໃຈທີ່ຊ່ວຍເຫຼືອ'); go('#/rate/' + b.dataset.id); });
+    const sure = ask({ title: 'ວຽກນີ້ສຳເລັດແລ້ວບໍ?', body: hoursField(1, 'ໃຊ້ນັບຊົ່ວໂມງອາສາ. ຜູ້ຂໍຈະຢືນຢັນຕອນໃຫ້ຄະແນນ.'), yes: 'ສຳເລັດແລ້ວ' }), pick = $('dialog #f-hours');
+    if (!await sure) return;
+    await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/complete`, { hours: Number(pick.value) }); toast('ສຳເລັດແລ້ວ ຂອບໃຈທີ່ຊ່ວຍເຫຼືອ'); go('#/rate/' + b.dataset.id); });
   },
   release: async (b) => {
     if (!await ask({ title: 'ຄືນຄຳຂໍນີ້ບໍ?', text: 'ຄຳຂໍຈະກັບໄປລໍຖ້າ ໃຫ້ອາສາສະໝັກຄົນອື່ນຮັບແທນ.', yes: 'ຄືນຄຳຂໍ' })) return;
@@ -431,7 +466,7 @@ const forms = {
   },
   request: async (d) => { if (voiceTake()) d.voice = await toBase64(voiceTake()); if (d.mode === 'Online') for (const k of ['originName', 'originUrl', 'destName', 'destUrl']) d[k] = ''; const r = await api('POST', '/requests', d); toast('ສົ່ງຄຳຂໍແລ້ວ ກຳລັງແຈ້ງອາສາສະໝັກ'); go('#/request/' + r.id); },
   report: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/report`, d); toast('ສົ່ງລາຍງານແລ້ວ ຜູ້ດູແລຈະກວດເບິ່ງ'); go('#/request/' + f.dataset.id); },
-  rate: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/rating`, { stars: Number(d.stars), comment: d.comment }); toast('ສົ່ງຄະແນນແລ້ວ ຂອບໃຈ'); go('#/requests/history'); },
+  rate: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/rating`, { stars: Number(d.stars), comment: d.comment, hours: d.hours && Number(d.hours) }); toast('ສົ່ງຄະແນນແລ້ວ ຂອບໃຈ'); go('#/requests/history'); },
   comment: async (d, f) => { await api('POST', `/posts/${f.dataset.id}/comments`, d); f.reset(); await reloadComments(); toast('ສົ່ງຄຳຄິດເຫັນແລ້ວ'); },
   document: async (d, f) => { S.me = await api('POST', '/me/document?type=' + encodeURIComponent(d.documentType), await pick(f, 'document', 1800)); toast('ສົ່ງເອກະສານແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); go('#/me'); },
   edit: async (d, f) => { d.helpModes = modesIn(f); d.hidePhone = !!d.hidePhone; if (S.photo instanceof Blob) d.photoUrl = (await api('POST', '/me/uploads', S.photo)).url; else if (S.photo === '') d.photoUrl = ''; S.me = await api('PATCH', '/me', d); toast('ບັນທຶກແລ້ວ'); go('#/me'); },

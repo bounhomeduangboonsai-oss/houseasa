@@ -35,7 +35,7 @@ export function createAdmin(ctx) {
   const alert = (msg) => background(push.toAdmin({ type: 'admin', ...msg }, print()));
   const device = { add: (b) => push.addAdmin(b, print()), remove: (b) => push.removeAdmin(b), state: async (b) => ({ on: await push.hasAdmin(b, print()) }) };
   async function alerts() {
-    return { documents: (await db.all('Users')).filter((u) => u.DocStatus === 'Pending' && u.Status !== 'Deleted').length, reports: (await db.all('Reports')).filter((r) => r.Status === 'Open').length };
+    return { documents: (await db.all('Users')).filter((u) => u.DocStatus === 'Pending' && u.Status !== 'Deleted').length, reports: (await db.all('Reports')).filter((r) => r.Status === 'Open').length, certificates: (await db.all('Certificates')).filter((c) => c.Status === 'Pending').length };
   }
   async function overview() {
     const rq = await db.all('Requests'), n = (s) => rq.filter((r) => r.Status === s).length;
@@ -116,9 +116,11 @@ export function createAdmin(ctx) {
   }
   const allRequests = async () => requests.present((await db.all('Requests')).sort((a, b) => b.ID - a.ID));
   const closeReport = async (id, b) => { const r = await reports.close(id, b); await audit('ປິດລາຍງານບັນຫາ', r.Topic, r.Reason); };
+  async function decideCertificate(id, b) { const name = await ctx.impact.decide(id, b); await audit({ Issued: 'ອອກໃບຢັ້ງຢືນ', Rejected: 'ບໍ່ອອກໃບຢັ້ງຢືນ', Revoked: 'ຍົກເລີກໃບຢັ້ງຢືນ' }[b.status], name, b.note || ''); }
+  async function setHours(id, b) { const s = await ctx.impact.setHours(id, b); await audit('ແກ້ຊົ່ວໂມງອາສາ', 'ລາຍການ ' + s.ID, s.Hours + ' ຊົ່ວໂມງ'); }
   const reportMessages = async (id) => { const out = await reports.messages(id); await audit('ເບິ່ງຂໍ້ຄວາມໃນລາຍງານ', 'ລາຍງານ ' + id); return out; };
   async function restoreMember(id, memberId) { const r = await backup.restoreMember(id, memberId); await audit('ກູ້ຄືນສະມາຊິກ', r.name); return r; }
   async function restoreContent(id) { const r = await backup.restoreContent(id); await audit('ກູ້ຄືນເນື້ອຫາ', r.restored + ' ລາຍການ'); return r; }
   async function downloadBackup(id) { const r = await backup.download(id); await audit('ດາວໂຫຼດຂໍ້ມູນສຳຮອງ', r.at); return r; }
-  return { login, authenticate, alert, alerts, device, closeReport, reportMessages, restoreMember, restoreContent, downloadBackup, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
+  return { login, authenticate, alert, alerts, device, closeReport, decideCertificate, setHours, reportMessages, restoreMember, restoreContent, downloadBackup, audit, auditLog, overview, members, editMember, resetPassword, document, verify, removeMember, exportCsv, allRequests };
 }

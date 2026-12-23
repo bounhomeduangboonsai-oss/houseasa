@@ -1,5 +1,6 @@
 import { bad, forbidden, notFound, conflict, tooMany } from '../lib/errors.js';
 import { same, by, text, oneOf, age, httpUrl, imageUrl, intlPhone } from '../lib/util.js';
+import { hoursOf } from './impact.js';
 import { GENDERS, HELP_MODES, modesOf, verified } from './users.js';
 
 const st = (r) => String(r.Status || '').trim().toLowerCase();
@@ -75,7 +76,8 @@ export function createRequests(ctx) {
     const [o] = await present([r]);
     const rated = (await db.all('Ratings')).some((x) => same(x.RequestID, r.ID) && same(x.RaterID, me.ID));
     const unread = mine(r, me) ? (await ctx.chat.unread(me))[r.ID] || 0 : 0;
-    return { ...o, unread, role: same(r.RequesterID, me.ID) ? 'requester' : same(r.VolunteerID, me.ID) ? 'volunteer' : 'viewer', canRate: st(r) === 'completed' && !!r.VolunteerID && mine(r, me) && !rated };
+    const hours = st(r) === 'completed' ? Number((await ctx.impact.forRequest(r.ID))?.Hours) || 0 : 0;
+    return { ...o, unread, hours, role: same(r.RequesterID, me.ID) ? 'requester' : same(r.VolunteerID, me.ID) ? 'volunteer' : 'viewer', canRate: st(r) === 'completed' && !!r.VolunteerID && mine(r, me) && !rated };
   }
 
   async function create(me, b) {
@@ -96,11 +98,12 @@ export function createRequests(ctx) {
     if (limiter.count('req:' + me.ID) >= 10) throw tooMany('ສົ່ງຄຳຂໍຫຼາຍເກີນໄປ ກະລຸນາລໍຖ້າສັກຄູ່ ແລ້ວລອງໃໝ່');
     limiter.hit('req:' + me.ID, 3600000);
     // ຄຳຂໍເກົ່າຖືກລຶບອັດຕະໂນມັດ ແຕ່ຄະແນນຍັງອ້າງເຖິງ ID ເກົ່າ: ຫ້າມໃຊ້ ID ຊ້ຳ
-    const floor = (await db.all('Ratings')).reduce((m, x) => Math.max(m, Number(x.RequestID) || 0), 0);
+    let floor = 0;
+    for (const t of ['Ratings', 'Service', 'Reports']) for (const x of await db.all(t)) floor = Math.max(floor, Number(x.RequestID) || 0);
     if (voice) rec.VoiceID = await files.saveDocument(voice, 'u' + me.ID, 'audio');
     let r;
     try { r = await db.insert('Requests', rec, { floor }); } catch (e) { await files.dropDocument(rec.VoiceID).catch(() => {}); throw e; }
-    changed(r);
+    changed(r); ctx.impact.count({ Created: 1, Online: mode === 'Online' ? 1 : 0 });
     const msg = { type: 'request', title: 'ມີຄຳຂໍໃໝ່', body: `${r.RequesterName} ຕ້ອງການ: ${r.Topic}`, path: path(r.ID) };
     await callHelpers(msg, rec.HelpMode);
     return get(me, r.ID);
@@ -120,8 +123,9 @@ export function createRequests(ctx) {
     const r = await change(id, (x) => {
       if (st(x) !== 'pending') throw conflict('ຄຳຂໍນີ້ມີອາສາສະໝັກຄົນອື່ນຮັບແລ້ວ', 'taken');
       if (same(x.RequesterID, me.ID)) throw forbidden('ທ່ານຮັບຄຳຂໍຂອງຕົນເອງບໍ່ໄດ້');
-      return { Status: 'Accepted', VolunteerID: me.ID, VolunteerName: me.FullName, AcceptedAt: now(), UpdatedAt: now() };
+      return { Status: 'Accepted', VolunteerID: me.ID, VolunteerName: me.FullName, AcceptedAt: now(), UpdatedAt: now(), RemindedAt: '' };
     });
+    ctx.impact.count({ Accepted: 1, WaitMinutes: Math.max(0, Math.round(ctx.impact.minutes(r.CreatedAt, r.AcceptedAt))) });
     changed(r); tell(r.RequesterID, 'ມີອາສາສະໝັກຮັບແລ້ວ', `${me.FullName} ຈະຊ່ວຍ: ${r.Topic}`, r);
     return get(me, id);
   }
@@ -141,18 +145,20 @@ export function createRequests(ctx) {
       if (!['pending', 'accepted'].includes(st(x))) throw conflict('ຍົກເລີກບໍ່ໄດ້ ເພາະສະຖານະແມ່ນ “' + LABEL[st(x)] + '”');
       return { Status: 'Cancelled', CancelledAt: now(), UpdatedAt: now() };
     });
-    changed(r);
+    changed(r); ctx.impact.count({ Cancelled: 1 });
     const who = me ? 'ຜູ້ຂໍ' : 'ຜູ້ດູແລລະບົບ';
     if (r.VolunteerID) tell(r.VolunteerID, 'ຄຳຂໍຖືກຍົກເລີກ', `“${r.Topic}” ຖືກຍົກເລີກໂດຍ${who}`, r);
     if (!me) tell(r.RequesterID, 'ຄຳຂໍຖືກຍົກເລີກ', `“${r.Topic}” ຖືກຍົກເລີກໂດຍ${who}`, r);
     return r;
   }
-  async function complete(me, id) {
+  async function complete(me, id, b) {
+    const hours = hoursOf(b?.hours);
     const r = await change(id, (x) => {
       if (!mine(x, me)) throw forbidden('ທ່ານບໍ່ມີສິດປິດວຽກນີ້');
       if (st(x) !== 'accepted') throw conflict('ປິດວຽກບໍ່ໄດ້ ເພາະສະຖານະແມ່ນ “' + LABEL[st(x)] + '”');
       return { Status: 'Completed', CompletedAt: now(), UpdatedAt: now() };
     });
+    await ctx.impact.record(r, hours, same(r.RequesterID, me.ID));
     await db.update('Users', r.VolunteerID, (u) => ({ HelpedCount: (Number(u.HelpedCount) || 0) + 1 }));
     await db.update('Users', r.RequesterID, (u) => ({ ReceivedHelpCount: (Number(u.ReceivedHelpCount) || 0) + 1 }));
     changed(r);
@@ -176,7 +182,7 @@ export function createRequests(ctx) {
   async function rate(me, id, b) {
     const stars = Number(b?.stars);
     if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw bad('ກະລຸນາເລືອກ 1 ຫາ 5 ດາວ');
-    const comment = text(b?.comment ?? '', 'ຄຳຄິດເຫັນ', { min: 0, max: 500, multiline: true });
+    const hours = hoursOf(b?.hours), comment = text(b?.comment ?? '', 'ຄຳຄິດເຫັນ', { min: 0, max: 500, multiline: true });
     const r = await db.find('Requests', id);
     if (!r) throw notFound('ບໍ່ພົບຄຳຂໍນີ້');
     if (!mine(r, me)) throw forbidden();
@@ -185,6 +191,7 @@ export function createRequests(ctx) {
     await db.insert('Ratings', { RequestID: r.ID, RaterID: me.ID, RateeID: asRequester ? r.VolunteerID : r.RequesterID, Direction: direction, Stars: stars, Comment: comment, CreatedAt: now() }, {
       check: (rows) => { if (rows.some((x) => same(x.RequestID, r.ID) && same(x.RaterID, me.ID))) throw conflict('ທ່ານໃຫ້ຄະແນນລາຍການນີ້ແລ້ວ'); }
     });
+    if (asRequester) await ctx.impact.confirm(r.ID, hours);
   }
   async function voice(me, id) {
     await get(me, id);                                               // ສິດຄືກັບການເບິ່ງຄຳຂໍ

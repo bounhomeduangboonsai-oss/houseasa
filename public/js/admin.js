@@ -1,4 +1,5 @@
-import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage, choice, modeText, DOC_STATUS } from './lib.js';
+import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage, choice, modeText, DOC_STATUS, HOURS } from './lib.js';
+import { longDay, monthName } from './certificate.js';
 import { player, play } from './voice.js';
 import { isNative, enablePush, disablePush, thisDevice, pushState } from './push.js';
 
@@ -8,7 +9,7 @@ const setToken = (t) => { token = t; try { t ? sessionStorage.setItem(KEY, t) : 
 const open = createApi({ base: '/api', getToken: () => '', onExpired: () => {} });
 const api = createApi({ base: '/api/admin', getToken: () => token, onExpired: (e) => { setToken(''); toast(e.message, { kind: 'error' }); render(); } });
 const TYPE = { Helper: 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ', Volunteer: 'ອາສາສະໝັກ' };
-const NAV = [['overview', 'gauge', 'ພາບລວມ'], ['members', 'users', 'ສະມາຊິກ'], ['requests', 'list', 'ຄຳຂໍ'], ['reports', 'shield', 'ລາຍງານບັນຫາ'], ['posts', 'news', 'ຂ່າວ'], ['project', 'map', 'ຂໍ້ມູນໂຄງການ'], ['texts', 'text', 'ຂໍ້ຄວາມ ແລະ ໂລໂກ້'], ['about', 'info', 'ກ່ຽວກັບໂຄງການ'], ['contacts', 'contact', 'ຊ່ອງທາງຕິດຕໍ່'], ['backups', 'download', 'ສຳຮອງຂໍ້ມູນ'], ['log', 'log', 'ບັນທຶກການແກ້ໄຂ']];
+const NAV = [['overview', 'gauge', 'ພາບລວມ'], ['members', 'users', 'ສະມາຊິກ'], ['requests', 'list', 'ຄຳຂໍ'], ['reports', 'shield', 'ລາຍງານບັນຫາ'], ['certificates', 'star', 'ໃບຢັ້ງຢືນ'], ['monthly', 'log', 'ລາຍງານປະຈຳເດືອນ'], ['posts', 'news', 'ຂ່າວ'], ['project', 'map', 'ຂໍ້ມູນໂຄງການ'], ['texts', 'text', 'ຂໍ້ຄວາມ ແລະ ໂລໂກ້'], ['about', 'info', 'ກ່ຽວກັບໂຄງການ'], ['contacts', 'contact', 'ຊ່ອງທາງຕິດຕໍ່'], ['backups', 'download', 'ສຳຮອງຂໍ້ມູນ'], ['log', 'log', 'ບັນທຶກການແກ້ໄຂ']];
 let data = {}, alerts = {};
 const KIND = { daily: 'ປະຈຳມື້', delete: 'ກ່ອນລຶບ', manual: 'ສຳຮອງເອງ' };
 const PART = { Posts: 'ຂ່າວ', AboutTopics: 'ກ່ຽວກັບໂຄງການ', ComplaintTopics: 'ຫົວຂໍ້ຕິດຕໍ່', ComplaintSubTopics: 'ລາຍການຕິດຕໍ່' };
@@ -59,6 +60,7 @@ const views = {
       <h2>ທີ່ຕັ້ງຂອງໂຄງການ</h2>${f('ProjectAddress', 'ທີ່ຢູ່', { type: 'textarea', rows: 2 })}${f('ProjectMapLink', 'ລິ້ງແຜນທີ່', link)}
       <h2>ຊ່ອງທາງການຕິດຕໍ່</h2>${f('ContactPhone', 'ເບີໂທ', { type: 'tel' })}${f('ContactWhatsApp', 'ເບີ WhatsApp', { type: 'tel' })}${f('ContactEmail', 'ອີເມວ', { type: 'email' })}
       <h2>ຊ່ອງທາງການຕິດຕາມ</h2>${f('FacebookLink', 'ລິ້ງ Facebook', link)}${f('TikTokLink', 'ລິ້ງ TikTok', link)}${f('YouTubeLink', 'ລິ້ງ YouTube', link)}${f('WebsiteLink', 'ລິ້ງເວັບໄຊ', link)}
+      <h2>ຜູ້ເຊັນໃບຢັ້ງຢືນ</h2>${f('CertSigner', 'ຊື່ ແລະ ນາມສະກຸນ')}${f('CertSignerTitle', 'ຕຳແໜ່ງ', { placeholder: 'ເຊັ່ນ ຫົວໜ້າໂຄງການ' })}
       <h2>ການລົງທະບຽນ</h2>${choice('RequirePhoto', 'ຮູບຂອງສະມາຊິກ', yn, s.RequirePhoto)}${choice('RequireDocument', 'ເອກະສານອ້າງອີງ', yn, s.RequireDocument)}${choice('VerifyVolunteers', 'ອາສາສະໝັກຕ້ອງຜ່ານການກວດເອກະສານກ່ອນຮັບວຽກ', [['yes', 'ຕ້ອງຜ່ານກ່ອນ'], ['no', 'ຮັບວຽກໄດ້ເລີຍ']], s.VerifyVolunteers)}${err}<button class="btn primary">ບັນທຶກ</button></form>`;
   },
   async texts() {
@@ -89,6 +91,25 @@ const views = {
     const o = data.reports.filter((r) => r.open), c = data.reports.filter((r) => !r.open);
     return html`<h1 tabindex="-1">ລາຍງານບັນຫາ</h1>${o.length ? o.map(item) : empty('check', 'ບໍ່ມີລາຍງານໃໝ່', 'ເມື່ອສະມາຊິກລາຍງານບັນຫາ ມັນຈະຂຶ້ນຢູ່ນີ້.')}${c.length > 0 && html`<details class="block"><summary>ປິດແລ້ວ ${c.length}</summary>${c.map(item)}</details>`}`;
   },
+  async certificates() {
+    const list = await api('GET', '/certificates'), wait = list.filter((c) => c.status === 'Pending'), done = list.filter((c) => c.status !== 'Pending'), say = { Issued: 'ອອກແລ້ວ', Rejected: 'ບໍ່ໄດ້ອອກ', Revoked: 'ຍົກເລີກແລ້ວ' };
+    return html`<h1 tabindex="-1">ໃບຢັ້ງຢືນ</h1><p class="soft">ກວດຊົ່ວໂມງກ່ອນອອກ. ລາຍການທີ່ຜູ້ຂໍຍັງບໍ່ຢືນຢັນ ຄວນໂທຖາມກ່ອນ.</p>
+      ${wait.length ? wait.map((c) => wrap(html`<section class="block"><h2>${c.name}</h2><p>ລວມ <strong>${c.hours} ຊົ່ວໂມງ</strong> ຈາກ ${c.list.length} ຄັ້ງ. ຂໍ${ago(c.requestedAt)}</p>
+        <div class="scroll"><table class="cards"><thead><tr><th>ວັນທີ</th><th>ຮູບແບບ</th><th>ຢືນຢັນ</th><th>ຊົ່ວໂມງ</th></tr></thead><tbody>${c.list.map((j) => html`<tr><td>${longDay(j.date)}</td><td>${modeText([j.mode])}</td><td>${j.confirmed ? 'ຢືນຢັນແລ້ວ' : html`<span class="off">ຍັງບໍ່ຢືນຢັນ</span>`}</td><td><select data-hours="${j.id}" aria-label="ຊົ່ວໂມງ ວັນທີ ${longDay(j.date)}">${!j.hours && html`<option value="" selected>ບໍ່ໄດ້ບັນທຶກ</option>`}${HOURS.map((h) => html`<option value="${h}"${h === j.hours && html` selected`}>${h}</option>`)}</select></td></tr>`)}</tbody></table></div>
+        <form class="stack" data-form="certificate" data-id="${c.id}">${field('note', 'ເຫດຜົນ ຖ້າບໍ່ອອກ', { required: false, maxlength: 200 })}${err}<div class="inline"><button class="btn primary" value="Issued">ອອກໃບຢັ້ງຢືນ</button><button class="btn plain red" value="Rejected">ບໍ່ອອກ</button></div></form></section>`)) : empty('check', 'ບໍ່ມີຄຳຂໍໃໝ່', 'ເມື່ອອາສາສະໝັກຂໍໃບຢັ້ງຢືນ ມັນຈະຂຶ້ນຢູ່ນີ້.')}
+      ${done.length > 0 && html`<h2>ທີ່ຜ່ານມາ</h2><div class="scroll"><table class="cards"><thead><tr><th>ຊື່</th><th>ຊົ່ວໂມງ</th><th>ສະຖານະ</th><th><span class="sr">ຈັດການ</span></th></tr></thead><tbody>${done.map((c) => html`<tr><td><strong>${c.name}</strong></td><td>${c.hours}</td><td>${say[c.status]}<small>${longDay(c.issuedAt || c.requestedAt)}</small></td><td>${c.status === 'Issued' && html`<a class="btn small" href="/#/verify/${c.code}" target="_blank" rel="noopener">ເປີດ<span class="sr">ໃບຢັ້ງຢືນ ${c.name}</span></a> <button type="button" class="btn small plain red" data-do="revoke" data-id="${c.id}" data-name="${c.name}">ຍົກເລີກ<span class="sr"> ${c.name}</span></button>`}</td></tr>`)}</tbody></table></div>`}`;
+  },
+  async monthly() {
+    const d = data.monthly = await api('GET', '/monthly' + (data.month ? '?month=' + data.month : '')), r = d.report, p = d.previous;
+    const wait = (m) => (m === null ? '–' : m < 60 ? m + ' ນາທີ' : m < 2880 ? Math.round(m / 6) / 10 + ' ຊົ່ວໂມງ' : Math.round(m / 144) / 10 + ' ມື້');
+    const rows = [['ຄຳຂໍຄວາມຊ່ວຍເຫຼືອ', 'requests'], ['  ແບບອອນລາຍ', 'online'], ['  ແບບອັອບລາຍ', 'offline'], ['ຊ່ວຍສຳເລັດ', 'completed'], ['ຍົກເລີກ', 'cancelled'], ['ຊົ່ວໂມງອາສາ', 'hours'], ['ຄົນທີ່ໄດ້ຮັບການຊ່ວຍ', 'helped'], ['ອາສາສະໝັກທີ່ອອກຊ່ວຍ', 'volunteers'], ['ເວລາສະເລ່ຍກ່ອນມີຄົນຮັບ', 'waitMinutes', wait], ['ຄະແນນສະເລ່ຍຂອງອາສາສະໝັກ', 'rating', (x) => x ?? '–'], ['ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອໃໝ່', 'newHelpers'], ['ອາສາສະໝັກໃໝ່', 'newVolunteers']];
+    const val = (o, k, f) => (f ? f(o[k]) : String(o[k])), name = monthName(r.month) + (r.month === d.current ? ' (ຍັງບໍ່ຈົບເດືອນ)' : '');
+    data.reportRows = rows.map(([l, k, f]) => [l.trim(), val(r, k, f), p ? val(p, k, f) : '']);
+    data.reportText = `ລາຍງານໂຄງການ ເຮົາອາສາ ເດືອນ${name}\n\nໃນເດືອນນີ້ ມີຄຳຂໍຄວາມຊ່ວຍເຫຼືອ ${r.requests} ຄຳຂໍ. ອາສາສະໝັກ ${r.volunteers} ຄົນ ຊ່ວຍສຳເລັດ ${r.completed} ຄັ້ງ ໃຫ້ ${r.helped} ຄົນ, ລວມ ${r.hours} ຊົ່ວໂມງອາສາ.${r.rating !== null ? ` ຜູ້ຮັບການຊ່ວຍໃຫ້ຄະແນນສະເລ່ຍ ${r.rating} ຈາກ 5.` : ''}\nມີອາສາສະໝັກໃໝ່ ${r.newVolunteers} ຄົນ ແລະ ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອໃໝ່ ${r.newHelpers} ຄົນ. ປັດຈຸບັນມີສະມາຊິກທັງໝົດ ${d.members.total} ຄົນ.`;
+    return html`<h1 tabindex="-1">ລາຍງານປະຈຳເດືອນ</h1><div class="tools noprint"><div><label for="month">ເດືອນ</label><select id="month">${d.months.map((m) => html`<option value="${m}"${m === r.month && html` selected`}>${monthName(m)}</option>`)}</select></div><button type="button" class="btn small" data-do="copy-report">ຄັດລອກຂໍ້ຄວາມ</button>${!isNative() && html`<button type="button" class="btn small" data-do="print">ພິມ ຫຼື ບັນທຶກ PDF</button><button type="button" class="btn small" data-do="csv-report">${icon('download')}CSV</button>`}</div>
+      <section class="block sheet"><h2>ເດືອນ${name}</h2><p class="pre">${data.reportText.split('\n').slice(2).join('\n')}</p>
+      <div class="scroll"><table><caption class="sr">ຕົວເລກເດືອນ${name}</caption><thead><tr><th>ລາຍການ</th><th>${monthName(r.month)}</th>${p && html`<th>${monthName(p.month)}</th>`}</tr></thead><tbody>${rows.map(([l, k, f]) => html`<tr><th scope="row"${l.startsWith(' ') && html` class="sub"`}>${l.trim()}</th><td>${val(r, k, f)}</td>${p && html`<td>${val(p, k, f)}</td>`}</tr>`)}</tbody></table></div><p class="soft">ຊົ່ວໂມງອາສາເລີ່ມນັບວັນທີ 23 ທັນວາ 2026. ລາຍງານນີ້ບໍ່ມີຊື່ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ.</p></section>`;
+  },
   async backups() {
     const list = await api('GET', '/backups');
     return html`<h1 tabindex="-1">ສຳຮອງຂໍ້ມູນ</h1><div class="block"><p>ລະບົບສຳຮອງເອງທຸກມື້ ແລະ ກ່ອນລຶບສະມາຊິກ ຫຼື ເນື້ອຫາທຸກເທື່ອ. ເກັບໄວ້ປະມານ 14 ມື້.</p><p class="soft">ຮູບ ແລະ ຮູບເອກະສານບໍ່ຢູ່ໃນຂໍ້ມູນສຳຮອງ. ຄົນທີ່ລຶບບັນຊີດ້ວຍຕົນເອງຈະກູ້ຄືນບໍ່ໄດ້.</p><button type="button" class="btn primary" data-do="backup-now">ສຳຮອງດຽວນີ້</button></div>
@@ -103,14 +124,14 @@ const views = {
 let formNo = 0;
 function wrap(h) { const n = ++formNo, out = html``; out.s = String(h).replace(/ (id|for|aria-describedby)="f-/g, ` $1="f${n}-`); return out; }
 
-const badgeOf = (n) => { const c = { members: [alerts.documents, 'ເອກະສານລໍຖ້າກວດ'], reports: [alerts.reports, 'ລາຍງານໃໝ່'] }[n]; return c?.[0] > 0 && html`<span class="pill">${c[0]}<span class="sr"> ${c[1]}</span></span>`; };
+const badgeOf = (n) => { const c = { members: [alerts.documents, 'ເອກະສານລໍຖ້າກວດ'], reports: [alerts.reports, 'ລາຍງານໃໝ່'], certificates: [alerts.certificates, 'ຄຳຂໍໃໝ່'] }[n]; return c?.[0] > 0 && html`<span class="pill">${c[0]}<span class="sr"> ${c[1]}</span></span>`; };
 const drawNav = (name) => { $('#nav').innerHTML = html`${NAV.map(([n, i, l]) => html`<a href="#/${n}"${n === name && html` aria-current="page"`}>${icon(i)}<span>${l}</span>${badgeOf(n)}</a>`)}<button type="button" data-do="logout">${icon('logout')}<span>ອອກຈາກລະບົບ</span></button>`; };
 /** ຈຳນວນວຽກທີ່ລໍຖ້າ: ກວດທຸກ 2 ນາທີ ຕອນເປີດໜ້າຢູ່ ແລະ ບອກ screen reader ເມື່ອມີໃໝ່ */
 async function checkAlerts(say) {
   if (!token || (say && document.hidden)) return;
   const old = alerts; try { alerts = await api('GET', '/alerts', undefined, { quiet: true }); } catch { return; }
-  if (old.documents === alerts.documents && old.reports === alerts.reports) return;
-  if (say && alerts.reports > (old.reports || 0)) toast('ມີລາຍງານບັນຫາໃໝ່'); else if (say && alerts.documents > (old.documents || 0)) toast('ມີເອກະສານລໍຖ້າກວດ');
+  if (old.documents === alerts.documents && old.reports === alerts.reports && old.certificates === alerts.certificates) return;
+  if (say && alerts.reports > (old.reports || 0)) toast('ມີລາຍງານບັນຫາໃໝ່'); else if (say && alerts.certificates > (old.certificates || 0)) toast('ມີຄົນຂໍໃບຢັ້ງຢືນ'); else if (say && alerts.documents > (old.documents || 0)) toast('ມີເອກະສານລໍຖ້າກວດ');
   if (root.dataset.in && !$('#nav').contains(document.activeElement)) drawNav(current());
 }
 setInterval(() => checkAlerts(true), 120000);
@@ -148,6 +169,10 @@ const forms = {
     if (f.dataset.id) await api('PUT', '/posts/' + f.dataset.id, b); else await api('POST', '/posts', { ...b, notify: !!d.notify });
     toast(f.dataset.id ? 'ບັນທຶກແລ້ວ' : 'ໂພສຂ່າວແລ້ວ'); await render(true);
   },
+  certificate: async (d, f, e) => {
+    const status = e?.submitter?.value || 'Issued'; if (status === 'Issued' && !await ask({ title: 'ອອກໃບຢັ້ງຢືນບໍ?', text: 'ອາສາສະໝັກຈະໄດ້ຮັບແຈ້ງ ແລະ ໃຜທີ່ມີລິ້ງຈະກວດໄດ້.', yes: 'ອອກໃບຢັ້ງຢືນ' })) return;
+    await api('POST', '/certificates/' + f.dataset.id, { status, note: d.note }); toast(status === 'Issued' ? 'ອອກໃບຢັ້ງຢືນແລ້ວ' : 'ແຈ້ງອາສາສະໝັກແລ້ວ'); await render(true);
+  },
   closeReport: async (d, f) => { await api('POST', `/reports/${f.dataset.id}/close`, d); toast('ປິດລາຍງານແລ້ວ'); await render(true); },
   texts: async (d) => { await api('PUT', '/settings', d); toast('ບັນທຶກແລ້ວ'); },
   logo: async (d, f) => { await api('PUT', '/settings', { LogoURL: await upload(f.elements.file.files[0], 'image') }); toast('ປ່ຽນໂລໂກ້ແລ້ວ'); await render(true); },
@@ -156,7 +181,11 @@ const forms = {
   contact: async (d, f) => { await api(f.dataset.id ? 'PUT' : 'POST', '/contacts' + (f.dataset.id && '/' + f.dataset.id), d); toast('ບັນທຶກແລ້ວ'); await render(true); },
   item: async (d, f) => { await (f.dataset.id ? api('PUT', '/contact-items/' + f.dataset.id, d) : api('POST', `/contacts/${f.dataset.topic}/items`, d)); toast('ບັນທຶກແລ້ວ'); await render(true); }
 };
-document.addEventListener('submit', (e) => { const f = e.target.closest('[data-form]'); if (f) { e.preventDefault(); submit(f, (d) => forms[f.dataset.form](d, f)); } });
+document.addEventListener('submit', (e) => { const f = e.target.closest('[data-form]'); if (f) { e.preventDefault(); submit(f, (d) => forms[f.dataset.form](d, f, e)); } });
+document.addEventListener('change', async (e) => {
+  if (e.target.id === 'month') { data.month = e.target.value; await render(true); $('#month')?.focus(); }
+  if (e.target.dataset?.hours && e.target.value) { const id = e.target.dataset.hours; await busy(null, async () => { await api('PATCH', '/service/' + id, { hours: Number(e.target.value) }); toast('ແກ້ຊົ່ວໂມງແລ້ວ'); await render(true); }); $(`[data-hours="${id}"]`)?.focus(); }
+});
 document.addEventListener('input', (e) => { if (e.target.id === 'f-q' || e.target.id === 'type') $('#rows').innerHTML = memberRows(); if (e.target.id === 'status') $('#rows').innerHTML = requestRows(); });
 
 const yes = async (o, b, fn) => { if (await ask(o)) await busy(b, fn); };
@@ -186,6 +215,10 @@ const actions = {
   }),
   'push-off': (b) => busy(b, async () => { await disablePush(api, { unsubscribe: false }); toast('ປິດແຈ້ງເຕືອນຜູ້ດູແລແລ້ວ'); await render(true); }),
   play: (b) => play(b, api),
+  print: () => window.print(),
+  'copy-report': async () => { try { await navigator.clipboard.writeText(data.reportText + '\n\n' + data.reportRows.map((r) => `${r[0]}: ${r[1]}`).join('\n')); toast('ຄັດລອກແລ້ວ ນຳໄປວາງໃນ Word ຫຼື WhatsApp ໄດ້'); } catch { toast('ຄັດລອກບໍ່ໄດ້', { kind: 'error' }); } },
+  'csv-report': () => { const a = document.createElement('a'), q = (v) => '"' + String(v).replace(/"/g, '""') + '"'; a.href = URL.createObjectURL(new Blob(['\ufeff' + [['ລາຍການ', data.monthly.report.month, data.monthly.previous?.month || ''], ...data.reportRows].map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = `houseasa-${data.monthly.report.month}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); },
+  revoke: (b) => yes({ title: `ຍົກເລີກໃບຢັ້ງຢືນຂອງ ${b.dataset.name} ບໍ?`, text: 'ລິ້ງກວດສອບຈະໃຊ້ບໍ່ໄດ້ອີກ ແລະ ລາວຈະໄດ້ຮັບແຈ້ງ.', yes: 'ຍົກເລີກໃບຢັ້ງຢືນ', danger: true }, b, async () => { await api('POST', '/certificates/' + b.dataset.id, { status: 'Revoked' }); toast('ຍົກເລີກແລ້ວ'); await render(true); }),
   'report-chat': (b) => busy(b, async () => {
     const list = await api('GET', `/reports/${b.dataset.id}/messages`), r = data.reports.find((x) => String(x.id) === b.dataset.id), box = b.closest('section').querySelector('.rchat');
     box.innerHTML = html`<ul class="comments" tabindex="-1" aria-label="ຂໍ້ຄວາມ">${list.length ? list.map((x) => html`<li><div><p><strong>${x.byReporter ? r.reporter.name : r.target.name}</strong> <span class="soft">${x.createdAt.slice(0, 16)}</span></p>${x.voice ? player(`/reports/${r.id}/messages/${x.id}/voice`, '') : html`<p class="pre">${x.text}</p>`}</div></li>`) : html`<li>ບໍ່ມີຂໍ້ຄວາມໃນແອັບລະຫວ່າງ 2 ຄົນນີ້.</li>`}</ul>`; box.firstElementChild.focus();

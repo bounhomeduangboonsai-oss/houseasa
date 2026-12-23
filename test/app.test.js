@@ -312,6 +312,36 @@ test('ຂໍດ້ວຍສຽງ, ຈັບຄູ່ຮູບແບບ, ຂໍ�
   await ok('POST', `/admin/reports/${rep.id}/close`, { token, body: {} }); await ctx.requests.purge();
   assert.equal(await ctx.db.find('Requests', r.id), null); assert.ok(!(await ctx.db.all('Messages')).some((m) => m.RequestID === r.id)); assert.ok(![...fs.docs.keys()].some((k) => k.includes(vid)));
 });
+test('ຊົ່ວໂມງອາສາ, ໃບຢັ້ງຢືນ, ລາຍງານ, ເຕືອນນັດ', async () => {
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } }), before = (await ok('GET', '/admin/monthly', { token })).report;
+  const h = await signup('cho', 'Helper'), v = await signup('cvol', 'Volunteer'), pad = (n) => ctx.now(new Date(Date.now() + n * 60000));
+  const job = async () => { const r = await ok('POST', '/requests', { token: h.token, body: newReq() }); await ok('POST', `/requests/${r.id}/accept`, { token: v.token }); return r.id; };
+  // ເຕືອນ: ໃນ 60 ນາທີ, ເທື່ອດຽວ, ບໍ່ເຕືອນຖ້າຫາກໍ່ຮັບ
+  const a = await job(); await ctx.db.update('Requests', a, { Date: pad(45).slice(0, 10), Time: pad(45).slice(11, 16), AcceptedAt: pad(-300) }); sent.length = 0;
+  assert.equal(await ctx.impact.remind(), 1); assert.equal(await ctx.impact.remind(), 0); assert.deepEqual(sent.filter((s) => s.type === 'reminder').map((s) => s.to).sort(), [h.user.id, v.user.id].sort());
+  const b = await job(); await ctx.db.update('Requests', b, { Date: pad(45).slice(0, 10), Time: pad(45).slice(11, 16) }); assert.equal(await ctx.impact.remind(), 0);
+  // ຊົ່ວໂມງ
+  assert.equal((await call('POST', '/me/certificates', { token: v.token })).status, 409); assert.equal((await call('POST', '/me/certificates', { token: h.token })).status, 403);
+  assert.equal((await call('POST', `/requests/${a}/complete`, { token: v.token, body: { hours: 99 } })).status, 400);
+  await ok('POST', `/requests/${a}/complete`, { token: v.token, body: { hours: 8 } }); await ok('POST', `/requests/${b}/complete`, { token: h.token, body: { hours: 1.5 } });
+  assert.equal((await ok('GET', '/requests/' + a, { token: h.token })).hours, 8);
+  await ok('POST', `/requests/${a}/rating`, { token: h.token, body: { stars: 4, hours: 2 } });
+  await ok('POST', `/requests/${a}/rating`, { token: v.token, body: { stars: 5, hours: 12 } });
+  let s = await ok('GET', '/me/service', { token: v.token }); assert.equal(s.hours, 3.5, 'ຜູ້ຂໍແກ້ໄດ້ ອາສາສະໝັກແກ້ຫຼັງບໍ່ໄດ້'); assert.ok(s.jobs.every((j) => j.confirmed));
+  // ໃບຢັ້ງຢືນ
+  await ok('POST', '/me/certificates', { token: v.token }); assert.equal((await call('POST', '/me/certificates', { token: v.token })).status, 409);
+  const c = (await ok('GET', '/admin/certificates', { token }))[0]; assert.equal(c.list.length, 2); await ok('PATCH', '/admin/service/' + c.list[0].id, { token, body: { hours: 3 } });
+  await ok('POST', '/admin/certificates/' + c.id, { token, body: { status: 'Issued' } }); s = await ok('GET', '/me/service', { token: v.token }); const cert = s.certificates[0]; assert.equal(s.canRequest, false); assert.equal(cert.jobs, 2);
+  const pub = await ok('GET', '/certificates/' + cert.code.toLowerCase()); assert.equal(pub.name, 'ທ້າວ cvol'); assert.ok(!('id' in pub) && !JSON.stringify(pub).includes('020')); assert.equal((await call('GET', '/certificates/AAAAAAAAAA')).status, 404);
+  // ລາຍງານ
+  const m = (await ok('GET', '/admin/monthly', { token })).report; assert.equal(m.requests - before.requests, 2); assert.equal(m.completed - before.completed, 2); assert.equal(m.helped - before.helped, 1); assert.equal(m.newVolunteers - before.newVolunteers, 1); assert.equal((await call('GET', '/admin/monthly?month=x', { token })).status, 400);
+  await ok('POST', '/admin/certificates/' + c.id, { token, body: { status: 'Revoked' } }); assert.equal((await call('GET', '/certificates/' + cert.code)).status, 404);
+  assert.equal((await ok('GET', '/me/service', { token: v.token })).canRequest, true);
+  // ກູ້ຄືນສະມາຊິກ: ຊົ່ວໂມງກັບມານຳ
+  await ok('DELETE', '/admin/members/' + v.user.id, { token }); assert.equal((await ok('GET', '/admin/monthly', { token })).report.completed, m.completed);
+  const bk = (await ok('GET', '/admin/backups', { token }))[0]; await ok('POST', `/admin/backups/${bk.id}/members/${v.user.id}`, { token });
+  const v2 = await ok('POST', '/auth/login', { body: { username: 'cvol', password: 'password9' } }); assert.equal((await ok('GET', '/me/service', { token: v2.token })).jobs.length, 2);
+});
 test('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອຖືກລັອກ', async () => {
   for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { body: { username: 'vol1', password: 'x' } });
   assert.equal((await call('POST', '/auth/login', { body: { username: 'vol1', password: 'password9' } })).status, 429);

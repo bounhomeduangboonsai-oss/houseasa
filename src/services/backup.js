@@ -7,7 +7,7 @@ import { sealer } from '../lib/security.js';
 import { same, samePhone, by } from '../lib/util.js';
 
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
-const TABLES = ['Users', 'Requests', 'Ratings', 'Settings', 'Posts', 'PostLikes', 'PostShares', 'PostComments', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics', 'Reports', 'AuditLog'];
+const TABLES = ['Users', 'Requests', 'Ratings', 'Settings', 'Posts', 'PostLikes', 'PostShares', 'PostComments', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics', 'Reports', 'Service', 'Certificates', 'Stats', 'AuditLog'];
 const CONTENT = ['Posts', 'AboutTopics', 'ComplaintTopics', 'ComplaintSubTopics'];
 const CHUNK = 700 * 1024, KEEP_DAYS = 14, KEEP_MIN = 7;
 
@@ -84,6 +84,8 @@ export function createBackup(ctx) {
     for (const r of tables.Requests) if (same(r.RequesterID, memberId)) rq.push({ ...r, VoiceID: r.VoiceID && await files.readDocument(r.VoiceID) ? r.VoiceID : '' });   // ສຽງບໍ່ຢູ່ໃນຂໍ້ມູນສຳຮອງ
     await putBack('Requests', rq);
     for (const r of await db.all('Requests')) if (same(r.VolunteerID, memberId)) await db.update('Requests', r.ID, { VolunteerName: old.FullName });
+    for (const s of tables.Service || []) if (same(s.VolunteerID, memberId)) await db.update('Service', s.ID, { VolunteerID: old.ID });
+    await putBack('Certificates', (tables.Certificates || []).filter((c) => same(c.UserID, memberId)));
     const posts = by(await db.all('Posts'), 'ID');
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await putBack(t, tables[t].filter((x) => same(x.UserID, memberId) && posts.has(String(x.PostID))));
     ctx.events.toAll({ type: 'requests' });

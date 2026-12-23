@@ -342,6 +342,19 @@ test('ຊົ່ວໂມງອາສາ, ໃບຢັ້ງຢືນ, ລາຍ�
   const bk = (await ok('GET', '/admin/backups', { token }))[0]; await ok('POST', `/admin/backups/${bk.id}/members/${v.user.id}`, { token });
   const v2 = await ok('POST', '/auth/login', { body: { username: 'cvol', password: 'password9' } }); assert.equal((await ok('GET', '/me/service', { token: v2.token })).jobs.length, 2);
 });
+test('ລົງໃນນາມສ່ວນຕົວ ຫຼື ສະມາຄົມ', async () => {
+  const b = { username: 'cso1', password: 'password9', fullName: 'ຜູ້ຕາງໜ້າ', age: 40, gender: 'ຍິງ', phone: '02066665555', userType: 'Volunteer', acceptPolicy: true, ...ID, accountType: 'CSO', orgName: 'ສະມາຄົມ ກ', documentType: 'ໃບອະນຸຍາດສະມາຄົມ' };
+  for (const w of [{ orgName: '' }, { accountType: 'X' }, { accountType: 'Person' }]) assert.equal((await call('POST', '/auth/register', { body: { ...b, ...w } })).status, 400);
+  const r = await ok('POST', '/auth/register', { body: b }); assert.equal(r.user.accountType, 'CSO'); assert.equal(r.user.orgName, 'ສະມາຄົມ ກ');
+  const p = await signup('person1', 'Helper'); assert.equal(p.user.accountType, 'Person'); assert.equal(p.user.orgName, '');
+  const { token } = await ok('POST', '/admin/login', { body: { username: 'boss', password: 'super-secret' } }), rows = await ok('GET', '/admin/members', { token });
+  assert.equal(rows.find((m) => m.id === r.user.id).org, 'ສະມາຄົມ ກ'); assert.equal(rows.find((m) => m.id === p.user.id).org, '');
+  await ok('POST', `/admin/members/${r.user.id}/verify`, { token, body: { status: 'Verified' } });
+  const q = await ok('POST', '/requests', { token: p.token, body: newReq() }); assert.equal((await ok('POST', `/requests/${q.id}/accept`, { token: r.token })).volunteer.org, 'ສະມາຄົມ ກ');
+  assert.equal((await ok('PATCH', '/me', { token: r.token, body: { accountType: 'CSO', orgName: 'ສະມາຄົມ ກ' } })).documentStatus, 'Verified');
+  const c = await ok('PATCH', '/me', { token: r.token, body: { accountType: 'CSO', orgName: 'ສະມາຄົມ ຂ' } }); assert.equal(c.documentStatus, ''); assert.equal(c.canHelp, false);
+  assert.equal((await ok('PATCH', '/me', { token: r.token, body: { accountType: 'Person' } })).orgName, '');
+});
 test('ໃສ່ລະຫັດຜິດຫຼາຍເທື່ອຖືກລັອກ', async () => {
   for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { body: { username: 'vol1', password: 'x' } });
   assert.equal((await call('POST', '/auth/login', { body: { username: 'vol1', password: 'password9' } })).status, 429);

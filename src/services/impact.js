@@ -2,6 +2,7 @@
 // ຄຳຂໍຖືກລຶບຫຼັງຈົບວຽກ 7 ມື້ ຈຶ່ງເກັບສະຖິຕິແຍກ ໂດຍບໍ່ເກັບຊື່ຜູ້ຂໍ ຫຼື ເລື່ອງທີ່ຂໍ.
 import crypto from 'node:crypto';
 import { bad, conflict, forbidden, notFound } from '../lib/errors.js';
+import { orgOf } from './users.js';
 import { same, by, text, oneOf } from '../lib/util.js';
 
 const COUNTS = ['Created', 'Online', 'Cancelled', 'NewHelpers', 'NewVolunteers', 'Accepted', 'WaitMinutes'];
@@ -39,7 +40,7 @@ export function createImpact(ctx) {
   const jobView = (s) => ({ id: s.ID, date: s.Date, mode: s.Mode, hours: Number(s.Hours) || 0, confirmed: !!s.Confirmed });
 
   // ---------- ໃບຢັ້ງຢືນ ----------
-  const certView = (c) => ({ id: c.ID, code: c.Status === 'Issued' ? c.Code : '', status: c.Status, name: c.FullName, jobs: c.Jobs, hours: c.Hours, from: c.FromDate, to: c.ToDate, requestedAt: c.RequestedAt, issuedAt: c.IssuedAt, note: c.Note, signer: c.Signer, signerTitle: c.SignerTitle });
+  const certView = (c) => ({ id: c.ID, code: c.Status === 'Issued' ? c.Code : '', status: c.Status, name: c.FullName, org: c.OrgName || '', jobs: c.Jobs, hours: c.Hours, from: c.FromDate, to: c.ToDate, requestedAt: c.RequestedAt, issuedAt: c.IssuedAt, note: c.Note, signer: c.Signer, signerTitle: c.SignerTitle });
   async function mine(me) {
     const list = await jobs(me.ID), certs = (await db.all('Certificates')).filter((c) => same(c.UserID, me.ID)).sort((a, b) => b.ID - a.ID);
     const last = certs.find((c) => ['Pending', 'Issued'].includes(c.Status)), good = list.filter((s) => Number(s.Hours) > 0);
@@ -56,7 +57,7 @@ export function createImpact(ctx) {
     const people = by(await db.all('Users'), 'ID'), out = [];
     for (const c of (await db.all('Certificates')).sort((a, b) => (b.Status === 'Pending') - (a.Status === 'Pending') || b.ID - a.ID)) {
       const pending = c.Status === 'Pending', js = pending ? await jobs(c.UserID) : [];
-      out.push({ ...certView(c), ...(pending && { name: people.get(String(c.UserID))?.FullName || c.FullName, hours: sum(js, (s) => s.Hours), list: js.map(jobView) }) });
+      out.push({ ...certView(c), ...(pending && { name: people.get(String(c.UserID))?.FullName || c.FullName, org: orgOf(people.get(String(c.UserID))), hours: sum(js, (s) => s.Hours), list: js.map(jobView) }) });
     }
     return out;
   }
@@ -67,7 +68,7 @@ export function createImpact(ctx) {
     if (status === 'Issued') {
       const js = (await jobs(c.UserID)).filter((s) => Number(s.Hours) > 0); if (!js.length) throw bad('ຍັງບໍ່ມີຊົ່ວໂມງອາສາ');
       const days = js.map((s) => String(s.Date)).sort(), set = await ctx.content.settings();
-      patch = { ...patch, FullName: u.FullName, Code: Array.from({ length: 10 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[crypto.randomInt(31)]).join(''), Jobs: js.length, Hours: sum(js, (s) => s.Hours), FromDate: days[0], ToDate: days.at(-1), IssuedAt: now(), Signer: set.CertSigner, SignerTitle: set.CertSignerTitle };
+      patch = { ...patch, FullName: u.FullName, OrgName: orgOf(u), Code: Array.from({ length: 10 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[crypto.randomInt(31)]).join(''), Jobs: js.length, Hours: sum(js, (s) => s.Hours), FromDate: days[0], ToDate: days.at(-1), IssuedAt: now(), Signer: set.CertSigner, SignerTitle: set.CertSignerTitle };
     }
     await db.update('Certificates', id, (x) => { if (x.Status !== need) throw conflict('ໃບຢັ້ງຢືນນີ້ຖືກຈັດການແລ້ວ'); return patch; });
     const msg = { path: '#/service', ...(status === 'Issued' ? { title: 'ໄດ້ຮັບໃບຢັ້ງຢືນແລ້ວ', body: `${patch.Hours} ຊົ່ວໂມງອາສາ ຂອບໃຈຫຼາຍໆ` } : { title: status === 'Revoked' ? 'ໃບຢັ້ງຢືນຖືກຍົກເລີກ' : 'ຍັງອອກໃບຢັ້ງຢືນບໍ່ໄດ້', body: note || 'ກະລຸນາຕິດຕໍ່ຜູ້ດູແລ' }) };

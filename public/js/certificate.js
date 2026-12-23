@@ -19,7 +19,8 @@ export async function drawCertificate(c, { logo, address }) {
   line('ໂຄງການ ເຮົາອາສາ', 445, '700 54px LaoHead', LEAF);
   line('ໃບຢັ້ງຢືນການເປັນອາສາສະໝັກ', 590, '700 112px LaoHead', GREEN);
   line('ຂໍຢັ້ງຢືນວ່າ', 710, '400 52px Lao', SOFT);
-  line(c.name, 850, '700 104px LaoHead');
+  line(c.name, c.org ? 825 : 850, '700 104px LaoHead');
+  if (c.org) line(`ໃນນາມ ${c.org}`, 900, '700 48px Lao', LEAF);
   line('ໄດ້ສະຫຼະເວລາຊ່ວຍເຫຼືອຜູ້ທີ່ຕ້ອງການຄວາມຊ່ວຍເຫຼືອດ້ວຍຄວາມສະໝັກໃຈ', 965, '400 54px Lao');
   line(`ຈຳນວນ ${c.jobs} ຄັ້ງ ລວມ ${c.hours} ຊົ່ວໂມງ`, 1085, '700 78px LaoHead', LEAF);
   line(c.from === c.to ? `ວັນທີ ${longDay(c.from)}` : `ລະຫວ່າງວັນທີ ${longDay(c.from)} ຫາ ${longDay(c.to)}`, 1180, '400 50px Lao');

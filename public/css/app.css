@@ -205,3 +205,4 @@ input[type=file].sr{border:0;padding:0}
 .total{font-size:1.15rem}.total strong{font:700 2.6rem/1.2 LaoHead,Lao,sans-serif;color:var(--leaf)}
 .cert img{display:block;width:100%;height:auto;border:1px solid var(--line);margin:1rem 0}
 @media print{@page{size:A4 landscape;margin:8mm}.nav,.auth-side,.back,.noprint,#toasts,.skip,.actions,.v-verify h1,.v-verify .idok,.v-verify .facts{display:none!important}body,main{background:#fff!important}.cert img{border:0;margin:0 auto;width:auto;max-width:100%;max-height:186mm}#main,.app,.auth,.view{min-height:0!important;display:block!important;margin:0!important;padding:0!important;max-width:none!important}.block{border:0;padding:0}}
+.org{display:block;font-weight:600;color:var(--leaf);font-size:.95rem}.org .i{margin-right:.3rem}

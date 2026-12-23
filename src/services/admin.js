@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { bad, unauthorized, notFound, tooMany } from '../lib/errors.js';
 import { hashPassword, safeEqual, verifyPassword } from '../lib/security.js';
-import { modesOf } from './users.js';
+import { modesOf, orgOf } from './users.js';
 import { same, text, oneOf, imageUrl, parseList } from '../lib/util.js';
 
 const TTL = 8 * 3600000;
@@ -56,7 +56,7 @@ export function createAdmin(ctx) {
     return (await db.all('Users')).filter((u) => u.Status !== 'Deleted').sort((a, b) => b.ID - a.ID).map((u) => ({
       id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''),
       userType: u.UserType, status: u.Status === 'Suspended' ? 'Suspended' : 'Active', photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
-      helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', hasDocument: !!u.DocID,
+      org: orgOf(u), helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', hasDocument: !!u.DocID,
       rating: rate(u), helped: Number(u.HelpedCount) || 0, received: Number(u.ReceivedHelpCount) || 0
     }));
   }
@@ -105,8 +105,8 @@ export function createAdmin(ctx) {
   async function exportCsv(what) {
     let head, rows;
     if (what === 'members') {
-      head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ປະເພດ', 'ຮູບແບບການຊ່ວຍເຫຼືອ', 'ເອກະສານ', 'ຜົນກວດເອກະສານ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
-      rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.userType, u.helpModes.join(' + '), u.documentType, u.documentStatus, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
+      head = ['ID', 'ຊື່ຜູ້ໃຊ້', 'ຊື່ ແລະ ນາມສະກຸນ', 'ອາຍຸ', 'ເພດ', 'ເບີໂທ', 'WhatsApp', 'ໃນນາມ', 'ຊື່ສະມາຄົມ', 'ປະເພດ', 'ຮູບແບບການຊ່ວຍເຫຼືອ', 'ເອກະສານ', 'ຜົນກວດເອກະສານ', 'ສະຖານະ', 'ຄະແນນ', 'ຊ່ວຍສຳເລັດ', 'ໄດ້ຮັບການຊ່ວຍ', 'ວັນທີສະໝັກ'];
+      rows = (await members()).map((u) => [u.id, u.username, u.fullName, u.age, u.gender, u.phone, u.whatsapp, u.org ? 'ສະມາຄົມ (CSO)' : 'ສ່ວນຕົວ', u.org, u.userType, u.helpModes.join(' + '), u.documentType, u.documentStatus, u.status, u.rating.average, u.helped, u.received, u.createdAt]);
     } else {
       head = ['ID', 'ສະຖານະ', 'ຮູບແບບ', 'ຫົວຂໍ້', 'ລາຍລະອຽດ', 'ຜູ້ຂໍ', 'ອາສາສະໝັກ', 'ຕົ້ນທາງ', 'ປາຍທາງ', 'ວັນທີ', 'ເວລາ', 'ສ້າງເມື່ອ', 'ສຳເລັດເມື່ອ'];
       rows = (await db.all('Requests')).map((r) => [r.ID, r.Status, r.HelpMode || 'Offline', r.Topic, r.Details, r.RequesterName, r.VolunteerName, r.OriginName, r.DestName, r.Date, r.Time, r.CreatedAt, r.CompletedAt]);

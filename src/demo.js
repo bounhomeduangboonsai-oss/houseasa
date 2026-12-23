@@ -10,6 +10,7 @@ export async function seed({ db, now }) {
   });
   const v1 = await user('volunteer', 'ສົມພອນ ແກ້ວມະນີ', 29, 'ຊາຍ', 'Volunteer', '020 0000 0001', 14);
   const h1 = await user('helper', 'ບົວຄຳ ສີສະຫວາດ', 67, 'ຍິງ', 'Helper', '020 0000 0002', 0, 5);
+  await db.update('Users', h1.ID, { AccountType: 'CSO', OrgName: 'ສະມາຄົມຕົວຢ່າງ' });
   const v2 = await user('noy', 'ນ້ອຍ ພົມມະຈັນ', 34, 'ຍິງ', 'Volunteer', '020 0000 0003', 8);
   const h2 = await user('khamla', 'ຄຳຫຼ້າ ວົງໄຊ', 58, 'ຊາຍ', 'Helper', '020 0000 0004', 0, 2);
   const h3 = await user('dao', 'ດາວ ອິນທະວົງ', 24, 'ຍິງ', 'Helper', '020 0000 0005', 0, 1);

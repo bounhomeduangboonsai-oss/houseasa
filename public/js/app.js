@@ -331,7 +331,7 @@ async function render({ refresh = false } = {}) {
   const focusId = refresh && main.contains(document.activeElement) ? document.activeElement.id : '';
   page = { ...v, name, arg };
   main.innerHTML = html`<div class="view v-${name}${v.wide ? ' wide' : ''}">${v.body}</div>`;
-  document.title = v.title + ' | ເຮົາອາສາ';
+  document.title = v.title + (S.me ? ' | ເຮົາອາສາ' : ' | ເຮົາອາສາ House Asa');
   paintNav(name);
   if (refresh) { if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true }); }
   else { scrollTo(0, 0); $('h1', main)?.focus({ preventScroll: true }); }

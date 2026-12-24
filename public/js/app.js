@@ -3,9 +3,10 @@ import { areaText, provinceName } from './regions.js';
 import { createNoticeViews, noticeCard } from './notices.js';
 import { drawCertificate, longDay } from './certificate.js';
 import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
-import { enablePush, disablePush, pushState, isNative } from './push.js';
+import { enablePush, disablePush, pushState, isNative, iosBrowser } from './push.js';
 
 const root = $('#root');
+const iosGuide = () => iosBrowser() && html`<details class="policy"><summary>ຕິດຕັ້ງໃນ iPhone ຫຼື iPad</summary><p>ຕິດຕັ້ງແລ້ວຈຶ່ງຈະຮັບແຈ້ງເຕືອນໄດ້. ຕ້ອງໃຊ້ iOS 16.4 ຂຶ້ນໄປ.</p><ol><li>ເປີດເວັບນີ້ໃນ Safari</li><li>ກົດປຸ່ມ ແບ່ງປັນ (Share). ຖ້າບໍ່ພົບ ໃຫ້ກົດປຸ່ມ ເພີ່ມເຕີມ (More) ກ່ອນ</li><li>ເລືອກ ເພີ່ມໄປໜ້າຈໍຫຼັກ (Add to Home Screen)</li><li>ຖ້າມີ Open as Web App ໃຫ້ເປີດໄວ້ ແລ້ວກົດ ເພີ່ມ (Add)</li><li>ເປີດ ເຮົາອາສາ ຈາກໜ້າຈໍຫຼັກ ແລ້ວເຂົ້າສູ່ລະບົບ</li><li>ກົດ ເປີດແຈ້ງເຕືອນ ແລ້ວກົດ ອະນຸຍາດ (Allow)</li></ol></details>`;
 const S = { token: store.get('houseasa_token'), me: null, config: null, installer: null };
 const api = createApi({ base: '/api', getToken: () => S.token, onExpired: (e) => { signOut(); toast(e.message, { kind: 'error' }); } });
 const org = () => S.me?.accountType === 'CSO';
@@ -94,7 +95,7 @@ const guest = {
       ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none' })}${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'current-password' })}
       <p class="form-error" role="alert"></p><button class="btn primary big">ເຂົ້າສູ່ລະບົບ</button>
       <p class="center">ຍັງບໍ່ມີບັນຊີ? <a href="#/register">ສະໝັກສະມາຊິກ</a></p><p class="center"><a href="#/notices">ເບິ່ງປະກາດຈາກອົງກອນ</a></p>
-      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form>${projectInfo()}<div id="help"></div>`,
+      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form>${iosGuide()}${projectInfo()}<div id="help"></div>`,
     after: () => showContacts($('#help')) };
   },
   async register() {
@@ -246,7 +247,7 @@ const views = {
     const row = (href, ic, l) => html`<li><a href="${href}">${icon(ic)}<span>${l}</span>${icon('next')}</a></li>`;
     return { title: 'ຂ້ອຍ', body: html`<div class="profile">${avatar(m.photoUrl, 'xl')}<div><h1 tabindex="-1">${m.orgName || m.fullName}</h1><p>${m.province && html`${areaText(m.district, m.province)}<br>`}${org() ? `ອົງກອນ. ຜູ້ຕາງໜ້າ ${m.fullName}` : volunteer() ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'}${m.helpModes.length > 0 && html`, ${modeText(m.helpModes)}`}</p></div></div>
       ${!org() && html`<dl class="facts two"><div><dt>ຄະແນນ</dt><dd>${stars(m.rating)}</dd></div><div><dt>${volunteer() ? 'ຊ່ວຍສຳເລັດ' : 'ໄດ້ຮັບການຊ່ວຍ'}</dt><dd>${m.helpCount} ຄັ້ງ</dd></div></dl>`}
-      <ul class="menu"><li><div class="menu-row">${icon('bell')}<span>ແຈ້ງເຕືອນ<span class="soft">${say}</span></span>${push === 'off' && html`<button type="button" class="btn small" data-do="push-on">ເປີດ</button>`}${push === 'on' && !isNative() && html`<button type="button" class="btn small" data-do="push-off">ປິດ</button>`}${push === 'on' && isNative() && html`<button type="button" class="btn small" data-do="push-settings">ຕັ້ງຄ່າ</button>`}</div></li>
+      ${iosGuide()}<ul class="menu"><li><div class="menu-row">${icon('bell')}<span>ແຈ້ງເຕືອນ<span class="soft">${say}</span></span>${push === 'off' && html`<button type="button" class="btn small" data-do="push-on">ເປີດ</button>`}${push === 'on' && !isNative() && html`<button type="button" class="btn small" data-do="push-off">ປິດ</button>`}${push === 'on' && isNative() && html`<button type="button" class="btn small" data-do="push-settings">ຕັ້ງຄ່າ</button>`}</div></li>
         ${S.installer && html`<li><button type="button" data-do="install">${icon('download')}<span>ຕິດຕັ້ງແອັບໃນໜ້າຈໍຫຼັກ</span></button></li>`}
         ${volunteer() && row('#/service', 'clock', 'ຊົ່ວໂມງອາສາ ແລະ ໃບຢັ້ງຢືນ')}${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/document', 'shield', (org() ? 'ໃບອະນຸຍາດອົງກອນ: ' : 'ເອກະສານອ້າງອີງ: ') + DOC_STATUS[m.documentStatus])}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}
         <li><button type="button" data-do="logout">${icon('logout')}<span>ອອກຈາກລະບົບ</span></button></li></ul>

@@ -4,6 +4,8 @@ export const isNative = () => !!native();
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 let current = null;
+/** iPhone/iPad ທີ່ເປີດໃນ browser: ຕ້ອງເພີ່ມໄປໜ້າຈໍຫຼັກກ່ອນ ຈຶ່ງຮັບແຈ້ງເຕືອນໄດ້ */
+export const iosBrowser = () => (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) && !(navigator.standalone || matchMedia('(display-mode: standalone)').matches);
 
 /** on | off | denied | unsupported */
 export async function pushState() {

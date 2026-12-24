@@ -25,7 +25,9 @@ self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data.json(); } catch { /* ບໍ່ມີຂໍ້ມູນ */ }
   e.waitUntil((async () => {
     const open = await self.clients.matchAll({ type: 'window' });
-    if (!d.admin && open.some((c) => c.visibilityState === 'visible' && c.focused)) return;  // ໜ້າຈໍເປີດຢູ່: ແອັບແຈ້ງເອງແລ້ວ
+    // Safari ຕັດການແຈ້ງເຕືອນຖ້າຮັບແລ້ວບໍ່ສະແດງ ຈຶ່ງຕ້ອງສະແດງທຸກເທື່ອ
+    const safari = !/Chrome|Chromium|Firefox/.test(self.navigator.userAgent);
+    if (!safari && !d.admin && open.some((c) => c.visibilityState === 'visible' && c.focused)) return;  // ໜ້າຈໍເປີດຢູ່: ແອັບແຈ້ງເອງແລ້ວ
     await self.registration.showNotification(d.title || 'ເຮົາອາສາ', { body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/badge.png', lang: 'lo', data: { path: d.path || '#/' } });
   })());
 });

@@ -1,4 +1,4 @@
-// ສຳຮອງຂໍ້ມູນທຸກມື້: gzip + AES-256-GCM ເກັບໃນ Firestore. ຮູບ ແລະ ເອກະສານບໍ່ຢູ່ໃນນີ້.
+// ສຳຮອງຂໍ້ມູນທຸກມື້: gzip + AES-256-GCM ເກັບໃນຖານຂໍ້ມູນ. ຮູບ ແລະ ເອກະສານບໍ່ຢູ່ໃນນີ້.
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
@@ -108,7 +108,7 @@ export function createBackup(ctx) {
     ctx.events.toAll({ type: 'posts' });
     return { restored: n };
   }
-  /** ໄຟລ໌ໃຫ້ຜູ້ດູແລເກັບໄວ້ນອກ Firebase: ບໍ່ມີລະຫັດຜ່ານ ຫຼື ກຸນແຈອຸປະກອນ */
+  /** ໄຟລ໌ໃຫ້ຜູ້ດູແລເກັບໄວ້ນອກຖານຂໍ້ມູນ: ບໍ່ມີລະຫັດຜ່ານ ຫຼື ກຸນແຈອຸປະກອນ */
   async function download(id) {
     const { row, tables } = await open(id);
     return { app: 'houseasa', at: row.At, tables: { ...tables, Staff: undefined, Users: tables.Users.map(({ Password, FcmTokens, WebPush, DocID, ...u }) => u) } };

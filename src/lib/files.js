@@ -1,9 +1,9 @@
-// ເກັບຮູບ ແລະ ສຽງໃນ Firestore (collection "Files") ເປັນຕອນໆ ບໍ່ຕ້ອງໃຊ້ Google Drive ຫຼື Cloud Storage
+// ເກັບຮູບ ແລະ ສຽງໃນຖານຂໍ້ມູນ (ຕາຕະລາງ "Files") ເປັນຕອນໆ ບໍ່ຕ້ອງໃຊ້ Google Drive ຫຼື Cloud Storage
 import crypto from 'node:crypto';
 import { bad } from './errors.js';
 import { sealer } from './security.js';
 
-const CHUNK = 700 * 1024;                    // document ຂອງ Firestore ໃຫຍ່ໄດ້ບໍ່ເກີນ 1 MiB
+const CHUNK = 700 * 1024;                    // ຂະໜາດຕໍ່ແຖວ (Firestore ຮັບໄດ້ບໍ່ເກີນ 1 MiB)
 const CACHE_MAX = 32 * 1024 * 1024;
 export const MAX_IMAGE = 3 * 1024 * 1024, MAX_AUDIO = 4 * 1024 * 1024, MAX_DOC = 5 * 1024 * 1024;
 

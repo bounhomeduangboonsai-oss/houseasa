@@ -1,6 +1,6 @@
 # ເຮົາອາສາ (House Asa) v3
 
-ເຄືອຂ່າຍອາສາສະໝັກ: ເຊີບເວີ Node.js + Firestore + ໜ້າເວັບ PWA.
+ເຄືອຂ່າຍອາສາສະໝັກ: ເຊີບເວີ Node.js + Supabase (Postgres) + ໜ້າເວັບ PWA. Firebase ໃຊ້ສະເພາະການແຈ້ງເຕືອນໃນ Android.
 
 ```
 npm install
@@ -9,3 +9,9 @@ npm test
 ```
 
 ຄ່າຕັ້ງຄ່າເບິ່ງໃນ `.env.example`. ຫ້າມໃສ່ກຸນແຈ ຫຼື ລະຫັດຜ່ານໃນ repository ນີ້.
+
+## ຖານຂໍ້ມູນ
+
+- ຕາຕະລາງຢູ່ໃນ schema `houseasa` (`supabase/schema.sql`). ເບິ່ງຂໍ້ມູນໄດ້ຈາກ view `members`, `requests`, `volunteer_hours`, `announcements`.
+- ກຸນແຈຂອງເຊີບເວີຄິດໄລ່ຈາກກຸນແຈ Firebase. ຖ້າປ່ຽນກຸນແຈ Firebase ເຊີບເວີຈະເປີດຖານຂໍ້ມູນ ແລະ ເອກະສານທີ່ເຂົ້າລະຫັດໄວ້ບໍ່ໄດ້.
+- ເຊີບເວີທີ່ລົງທະບຽນກຸນແຈແລ້ວ ຈະບໍ່ກັບໄປໃຊ້ Firestore ເອງ. `DATABASE=firestore` ບັງຄັບໃຫ້ກັບ ແຕ່ຂໍ້ມູນຫຼັງວັນຍ້າຍຈະບໍ່ມີຢູ່ໃນນັ້ນ.

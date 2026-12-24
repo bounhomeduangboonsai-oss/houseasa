@@ -143,6 +143,7 @@ input[type=radio],input[type=checkbox]{width:1.300rem;height:1.300rem;accent-col
 .tick{display:flex;gap:.7rem;align-items:center;font-weight:400;min-height:2.75rem}
 .place{border-top:1px solid var(--line);padding-top:1rem}.place legend{font:700 1.12rem/1.5 LaoHead,Lao,sans-serif;float:left;width:100%}.place legend+*{clear:both}.place .field{margin-bottom:.75rem}
 .policy{border-block:1px solid var(--line);padding:.75rem 0}.policy summary{cursor:pointer;font-weight:600;min-height:2rem}.policy[open]>*+*{margin-top:.75rem}
+.policy ol{list-style:decimal;padding-inline-start:1.75rem;display:grid;gap:.5rem}
 .chips{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
 .chips button{border:1px solid #94AD9F;background:none;border-radius:2rem;min-height:2.500rem;padding:.2rem .9rem;font:inherit;font-size:.97rem;color:var(--forest);cursor:pointer}.chips button:hover{background:var(--paper)}
 .form-error{color:var(--red);font-weight:600;margin:0}.form-error:empty{display:none}

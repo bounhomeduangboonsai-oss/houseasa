@@ -109,7 +109,7 @@ export function createAdmin(ctx) {
       waiting: await requests.present(rq.filter((r) => r.Status === 'Pending').sort((a, b) => String(a.CreatedAt).localeCompare(String(b.CreatedAt))).slice(0, 5)),
       documentsWaiting: us.filter((u) => u.DocStatus === 'Pending' && u.Status !== 'Deleted').length,
       system: scope() ? null : {
-        noProvince: us.filter((u) => u.Status !== 'Deleted' && !u.Province).length, database: cfg.demo ? 'ໂໝດຕົວຢ່າງ (ຂໍ້ມູນຫາຍເມື່ອປິດ)' : 'Firestore: ' + cfg.projectId, androidPush: !!cfg.serviceAccount,
+        noProvince: us.filter((u) => u.Status !== 'Deleted' && !u.Province).length, database: cfg.demo ? 'ໂໝດຕົວຢ່າງ (ຂໍ້ມູນຫາຍເມື່ອປິດ)' : ctx.databaseName, androidPush: !!cfg.serviceAccount,
         devices: us.reduce((s, u) => s + parseList(u.FcmTokens).length + parseList(u.WebPush).length, 0), online: events.count(),
         driveFiles: (await content.driveLinks()).length, retentionDays: cfg.retentionDays, lastBackup: await backup.last()
       }

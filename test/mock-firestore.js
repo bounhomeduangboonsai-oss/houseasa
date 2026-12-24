@@ -12,6 +12,7 @@ export async function mockFirestore() {
     const root = /^\/v1\/(projects\/[^/]+\/databases\/\(default\)\/documents)(.*)$/.exec(u.pathname);
     if (!root) return send(404, {});
     const rest = decodeURIComponent(root[2]);
+    if (rest === ':listCollectionIds') return send(200, { collectionIds: [...new Set([...docs.keys()].map((k) => k.split('/')[1]))] });
     if (rest === ':runQuery') {
       calls.runQuery++;
       const t = body.structuredQuery.from[0].collectionId;

@@ -48,7 +48,7 @@ export class FirestoreBackend {
         });
       } catch (e) {
         last = e;
-        if (method === 'POST' && !url.endsWith(':runQuery')) throw e;   // ບໍ່ສົ່ງຊ້ຳການສ້າງ ເພາະອາດສ້າງສຳເລັດແລ້ວ
+        if (method === 'POST' && !/:(runQuery|listCollectionIds)$/.test(url)) throw e;   // ບໍ່ສົ່ງຊ້ຳການສ້າງ ເພາະອາດສ້າງສຳເລັດແລ້ວ
         continue;
       }
       if (res.ok) return res.json();
@@ -61,6 +61,11 @@ export class FirestoreBackend {
       throw last;
     }
     throw last;
+  }
+  async collections() {
+    const out = []; let pageToken = '';
+    do { const r = await this.call('POST', this.base + ':listCollectionIds', { pageSize: 100, ...(pageToken && { pageToken }) }); out.push(...(r.collectionIds || [])); pageToken = r.nextPageToken || ''; } while (pageToken);
+    return out.sort();
   }
   async list(table) {
     const rows = await this.call('POST', this.base + ':runQuery', {

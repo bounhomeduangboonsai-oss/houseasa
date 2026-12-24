@@ -24,6 +24,8 @@ export function createContext(cfg, over = {}) {
   ctx.jobs = new Set();
   ctx.background = (p) => { const q = p.catch((e) => ctx.log.warn('background', e.message)).finally(() => ctx.jobs.delete(q)); ctx.jobs.add(q); };
   ctx.auth ??= cfg.serviceAccount ? createGoogleAuth(cfg.serviceAccount) : null;
+  if (over.backend) ctx.db = new Db(over.backend, { ttlMs: cfg.cacheTtlMs });
+  ctx.databaseName ??= 'Firestore ' + cfg.projectId;
   ctx.db ??= new Db(cfg.demo ? new MemoryBackend() : new FirestoreBackend({ projectId: cfg.projectId, auth: ctx.auth, emulator: cfg.emulator }), { ttlMs: cfg.cacheTtlMs });
   ctx.tokens = createTokens(cfg.tokenSecret);
   ctx.events = createEvents();

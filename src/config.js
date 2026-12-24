@@ -1,6 +1,10 @@
 // ອ່ານຄ່າຕັ້ງຄ່າທັງໝົດຈາກ environment variables. ຄວາມລັບບໍ່ຢູ່ໃນໂຄດ.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { supabaseKey } from './lib/supabase.js';
+
+// ໂປຣເຈັກ Supabase. ກຸນແຈນີ້ເປັນກຸນແຈສາທາລະນະ (publishable): ຢ່າງດຽວເປີດຂໍ້ມູນບໍ່ໄດ້
+const SUPABASE = { url: 'https://bdoednaisgwysmkzxpvi.supabase.co', publishableKey: 'sb_publishable_9Pn96Uc6obZVnHd5uDhFWQ_8FnmFTER' };
 
 function readServiceAccount(env) {
   let raw = env.FIREBASE_SERVICE_ACCOUNT || '';
@@ -47,6 +51,7 @@ export function loadConfig(rawEnv = process.env, argv = []) {
     projectId: sa?.projectId || env.FIREBASE_PROJECT_ID || (demo ? 'demo' : 'emulator'),
     serviceAccount: sa,
     emulator,
+    supabase: demo || env.DATABASE === 'firestore' || (emulator && !env.SUPABASE_URL) ? null : { url: env.SUPABASE_URL || SUPABASE.url, publishableKey: env.SUPABASE_PUBLISHABLE_KEY || SUPABASE.publishableKey, key: supabaseKey(tokenSecret) },
     tokenSecret,
     legacyPepper: env.PASSWORD_PEPPER || '',
     adminUser: demo ? 'admin' : env.ADMIN_USER,

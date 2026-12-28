@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://house-asa.onrender.com/sitemap.xml

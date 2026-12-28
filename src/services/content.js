@@ -84,8 +84,16 @@ export function createContent(ctx) {
       likes: nl(p.ID), shares: ns(p.ID), comments: nc(p.ID), liked: mine.has(String(p.ID))
     }));
   }
-  const post = async (id) => { const p = await db.find('Posts', id); if (!p) throw notFound('ບໍ່ພົບໂພສນີ້ (ອາດຖືກລຶບແລ້ວ)'); return p; };
+  /** ID 0 ແມ່ນຕົວແອັບເອງ: ສະມາຊິກໄລ, ແຊ ແລະ ຂຽນຄຳເຫັນຕໍ່ແອັບໄດ້ */
+  const post = async (id) => { if (same(id, 0)) return { ID: 0 }; const p = await db.find('Posts', id); if (!p) throw notFound('ບໍ່ພົບໂພສນີ້ (ອາດຖືກລຶບແລ້ວ)'); return p; };
   const countOf = async (t, id) => (await db.all(t)).filter((r) => same(r.PostID, id)).length;
+
+  /** ຍອດລວມແທ້ຂອງທັງແອັບ: ຕົວແອັບ ແລະ ຂ່າວທຸກອັນ */
+  async function social() {
+    const [likes, shares, comments] = await Promise.all(['PostLikes', 'PostShares', 'PostComments'].map((t) => db.all(t)));
+    return { likes: likes.length, shares: shares.length, comments: comments.length };
+  }
+  const appSocial = async (me) => ({ liked: (await db.all('PostLikes')).some((l) => same(l.PostID, 0) && same(l.UserID, me.ID)), total: await social() });
 
   /** liked = true/false ກຳນົດສະຖານະໂດຍກົງ: ສົ່ງຊ້ຳບໍ່ເຮັດໃຫ້ຍອດຜິດ */
   const like = (me, id, liked) => db.lock('like:' + me.ID, async () => {
@@ -135,12 +143,14 @@ export function createContent(ctx) {
     return { id: p.ID };
   }
   async function editPost(id, b) {
+    if (same(id, 0)) throw notFound();
     const old = await post(id), rec = await postRec(b);
     await db.update('Posts', id, rec);
     if (rec.ImageURL !== undefined && rec.ImageURL !== old.ImageURL) await files.drop(old.ImageURL).catch(() => {});
     events.toAll({ type: 'posts' });
   }
   async function removePost(id) {
+    if (same(id, 0)) throw notFound();
     const p = await post(id);
     await db.remove('Posts', id);
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await db.removeWhere(t, (r) => same(r.PostID, id));
@@ -173,5 +183,5 @@ export function createContent(ctx) {
   }
   return { settings, saveSettings, about, addAbout, editAbout, removeAbout: (id) => db.remove('AboutTopics', id),
     contacts, addContact, editContact, removeContact, addItem, editItem, removeItem: (id) => db.remove('ComplaintSubTopics', id),
-    posts, like, share, comments, addComment, removeComment, addPost, editPost, removePost, driveLinks, migrateDrive };
+    posts, social, appSocial, like, share, comments, addComment, removeComment, addPost, editPost, removePost, driveLinks, migrateDrive };
 }

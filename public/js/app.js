@@ -88,6 +88,14 @@ const verifyView = async (code) => {
     const a = $('#cert-file'); if (a) { a.href = url; a.download = `houseasa-certificate-${c.code}.png`; a.hidden = false; }
   } };
 };
+/** ຍອດໄລ, ຄຳຄິດເຫັນ ແລະ ແຊ ລວມຂອງທັງແອັບ */
+const num = (n) => Number(n).toLocaleString('en-US');
+const totals = (t) => html`<dl class="totals"><div><dt>${icon('heart')}ໄລ</dt><dd id="t-likes">${num(t.likes)}</dd></div><div><dt>${icon('chat')}ຄຳຄິດເຫັນ</dt><dd id="t-comments">${num(t.comments)}</dd></div><div><dt>${icon('share')}ແຊ</dt><dd id="t-shares">${num(t.shares)}</dd></div></dl>`;
+const publicTotals = () => { const t = S.config.social; return t && t.likes + t.comments + t.shares > 0 && html`<h2>ສຽງຕອບຮັບຈາກສະມາຊິກ</h2>${totals(t)}`; };
+const appSocial = (s, link = true) => html`<section aria-labelledby="h-app"><h2 id="h-app">ສຽງຕອບຮັບຕໍ່ແອັບ ເຮົາອາສາ</h2>${totals(s.total)}
+  <div class="bar"><button type="button" class="quiet ${s.liked ? 'on' : ''}" id="app-like" data-do="app-like" aria-pressed="${String(s.liked)}">${icon('heart', s.liked ? 'fill' : '')}ໄລແອັບນີ້</button>
+  ${link && html`<a class="quiet" href="#/feedback">${icon('chat')}ຄຳຄິດເຫັນ</a>`}<button type="button" class="quiet" data-do="app-share">${icon('share')}ແຊແອັບ</button></div></section>`;
+const socialNow = () => api('GET', '/social', undefined, { quiet: true }).catch(() => null);
 const guest = {
   verify: verifyView,
   async login() {
@@ -95,7 +103,7 @@ const guest = {
       ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none' })}${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'current-password' })}
       <p class="form-error" role="alert"></p><button class="btn primary big">ເຂົ້າສູ່ລະບົບ</button>
       <p class="center">ຍັງບໍ່ມີບັນຊີ? <a href="#/register">ສະໝັກສະມາຊິກ</a></p><p class="center"><a href="#/notices">ເບິ່ງປະກາດຈາກອົງກອນ</a></p>
-      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form>${iosGuide()}${projectInfo()}<div id="help"></div>`,
+      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form>${iosGuide()}${publicTotals()}${projectInfo()}<div id="help"></div>`,
     after: () => showContacts($('#help')) };
   },
   async register() {
@@ -123,11 +131,11 @@ const guest = {
 
 const views = {
   async home() {
-    if (org()) return N.orgHome();
+    if (org()) { const [v, s] = await Promise.all([N.orgHome(), socialNow()]); return { ...v, body: html`${v.body}${s && appSocial(s)}` }; }
     const vol = volunteer();
     if (vol && !S.me.canHelp) S.me = await api('GET', '/me');
     const [notices, active, due, posts, pending] = await Promise.all([api('GET', '/notices'), api('GET', '/requests/active'), api('GET', '/requests/to-rate'), api('GET', '/posts'), vol && S.me.canHelp ? api('GET', '/requests/pending') : []]);
-    const push = await pushState().catch(() => 'unsupported'), close = pending.filter((r) => r.near), nots = [...notices].sort((a, b) => b.near - a.near);
+    const soc = await socialNow(), push = await pushState().catch(() => 'unsupported'), close = pending.filter((r) => r.near), nots = [...notices].sort((a, b) => b.near - a.near);
     const act = html`<section aria-labelledby="h-act"><h2 id="h-act">${vol ? 'ວຽກທີ່ທ່ານຮັບໄວ້' : 'ຄຳຂໍຂອງທ່ານ'}</h2><ul class="list">${active.slice(0, 5).map((r) => card(r, vol ? 'volunteer' : 'requester'))}</ul></section>`;
     return { title: 'ໜ້າຫຼັກ', live: ['requests', 'mine', 'posts', 'notices'], body: html`
       <header class="hero"><h1 tabindex="-1">ສະບາຍດີ, ${S.me.fullName}</h1><p>${S.config.settings.TaglineText}</p></header>
@@ -140,7 +148,7 @@ const views = {
       ${vol && S.me.canHelp && html`<section aria-labelledby="h-pen"><h2 id="h-pen">ຄົນທີ່ລໍຖ້າຄວາມຊ່ວຍເຫຼືອ${close.length > 0 && html` <span class="count">${close.length}</span>`}</h2>
         ${close.length ? html`<ul class="list">${close.slice(0, 5).map((r) => card(r, 'none'))}</ul>${pending.length > 5 && html`<a class="btn plain" href="#/requests">ເບິ່ງທັງໝົດ</a>`}` : html`<p class="quietbox">ຕອນນີ້ບໍ່ມີຄຳຂໍລໍຖ້າ. ເມື່ອມີຄຳຂໍໃໝ່ ມັນຈະຂຶ້ນຢູ່ນີ້ທັນທີ.</p>`}</section>`}
       ${notices.length > 0 && html`<section aria-labelledby="h-not"><h2 id="h-not">ປະກາດຈາກອົງກອນ</h2><ul class="list">${nots.slice(0, 3).map(noticeCard)}</ul>${notices.length > 3 && html`<a class="btn plain" href="#/notices">ເບິ່ງທັງໝົດ ${notices.length} ປະກາດ</a>`}</section>`}
-      ${posts[0] && html`<section aria-labelledby="h-news"><h2 id="h-news">ຂ່າວຫຼ້າສຸດ</h2><ul class="list">${postCard(posts[0])}</ul></section>`}` , data: { posts } };
+      ${posts[0] && html`<section aria-labelledby="h-news"><h2 id="h-news">ຂ່າວຫຼ້າສຸດ</h2><ul class="list">${postCard(posts[0])}</ul></section>`}${soc && appSocial(soc)}` , data: { posts } };
   },
   async requests(tab) {
     const vol = volunteer(), tabs = vol ? [['', 'ລໍຖ້າ'], ['active', 'ທີ່ຂ້ອຍຮັບ'], ['history', 'ປະຫວັດ']] : [['', 'ກຳລັງດຳເນີນ'], ['history', 'ປະຫວັດ']];
@@ -240,6 +248,12 @@ const views = {
       <section aria-labelledby="h-cm"><h2 id="h-cm">ຄຳຄິດເຫັນ</h2><div id="comments">${commentList(list)}</div>
       <form class="stack" data-form="comment" data-id="${id}">${field('text', 'ຂຽນຄຳຄິດເຫັນ', { type: 'textarea', rows: 2, maxlength: 500 })}<p class="form-error" role="alert"></p><button class="btn primary">ສົ່ງຄຳຄິດເຫັນ</button></form></section>` };
   },
+  async feedback() {
+    const [s, list] = await Promise.all([api('GET', '/social'), api('GET', '/posts/0/comments')]);
+    return { title: 'ຄຳຄິດເຫັນຕໍ່ແອັບ', comments: '0', body: html`${back('#/home', 'ໜ້າຫຼັກ')}<h1 tabindex="-1">ຄຳຄິດເຫັນຕໍ່ແອັບ</h1><p class="soft">ບອກວ່າມັກຫຍັງ ຫຼື ຢາກໃຫ້ປັບປຸງຫຍັງ. ສະມາຊິກທຸກຄົນຈະເຫັນຊື່ ແລະ ຄຳຄິດເຫັນຂອງທ່ານ.</p>
+      <form class="stack" data-form="comment" data-id="0">${field('text', 'ຂຽນຄຳຄິດເຫັນ', { type: 'textarea', rows: 3, maxlength: 500 })}<p class="form-error" role="alert"></p><button class="btn primary">ສົ່ງຄຳຄິດເຫັນ</button></form>
+      <section aria-labelledby="h-cm"><h2 id="h-cm">ຄຳຄິດເຫັນຂອງສະມາຊິກ</h2><div id="comments">${commentList(list)}</div></section>${appSocial(s, false)}` };
+  },
   async me() {
     S.me = await api('GET', '/me');
     const m = S.me, push = await pushState().catch(() => 'unsupported');
@@ -285,7 +299,7 @@ const views = {
     const a = await api('GET', '/about'), s = S.config.settings, n = S.config.stats;
     return { title: 'ກ່ຽວກັບໂຄງການ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ກ່ຽວກັບໂຄງການ</h1><p class="lead">${s.WelcomeMessage}</p>
       <p>ຕອນນີ້ມີອາສາສະໝັກ ${n.volunteers} ຄົນ ແລະ ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ ${n.helpers} ຄົນ. ຊ່ວຍເຫຼືອສຳເລັດແລ້ວ ${n.helped} ຄັ້ງ.</p>
-      ${a.topics.map((t) => html`<h2>${t.title}</h2><p class="pre">${linkify(t.content)}</p>`)}${projectInfo()}${contacts(a.contacts)}<h2>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</h2><p class="pre">${s.PrivacyPolicy}</p>
+      ${a.topics.map((t) => html`<h2>${t.title}</h2><p class="pre">${linkify(t.content)}</p>`)}${publicTotals()}${projectInfo()}${contacts(a.contacts)}<h2>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</h2><p class="pre">${s.PrivacyPolicy}</p>
       <p class="center"><a class="soft" href="/admin">ສຳລັບຜູ້ດູແລລະບົບ</a></p>` };
   }
 };
@@ -393,6 +407,12 @@ function reloadChat() {
 async function reloadComments() {
   const id = page?.comments, list = await api('GET', `/posts/${id}/comments`, undefined, { quiet: true }).catch(() => null);
   if (list && page?.comments === id && $('#comments')) $('#comments').innerHTML = html`${commentList(list)}`;
+  if (id === '0') await reTotal();
+}
+async function reTotal() {
+  const s = await socialNow(); if (!s) return; S.config.social = s.total;
+  for (const k of ['likes', 'comments', 'shares']) { const el = $('#t-' + k); if (el) el.textContent = num(s.total[k]); }
+  const b = $('#app-like'); if (b) { b.setAttribute('aria-pressed', String(s.liked)); b.classList.toggle('on', s.liked); b.querySelector('.i').classList.toggle('fill', s.liked); }
 }
 /** ສຽງແຈ້ງເຕືອນ: ໄຟລ໌ຂອງຜູ້ດູແລ ຫຼື ສຽງລະຄັງ 2 ໂນດໃນຕົວ */
 function chime() {
@@ -447,6 +467,19 @@ const actions = {
   cancel: async (b) => {
     if (!await ask({ title: 'ຍົກເລີກຄຳຂໍນີ້ບໍ?', text: 'ຍົກເລີກແລ້ວກູ້ຄືນບໍ່ໄດ້. ຖ້າມີອາສາສະໝັກຮັບແລ້ວ ລາວຈະໄດ້ຮັບແຈ້ງ.', yes: 'ຍົກເລີກຄຳຂໍ', danger: true })) return;
     await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/cancel`); toast('ຍົກເລີກຄຳຂໍແລ້ວ'); go('#/requests'); });
+  },
+  'app-like': async (b) => {
+    if (b.dataset.busy) return; b.dataset.busy = '1'; const liked = b.getAttribute('aria-pressed') !== 'true';
+    try { await api('PUT', '/posts/0/like', { liked }); await reTotal(); toast(liked ? 'ຂອບໃຈທີ່ໄລແອັບ ເຮົາອາສາ' : 'ຖອນໄລແລ້ວ'); } catch (e) { fail(e); } delete b.dataset.busy;
+  },
+  'app-share': async () => {
+    const t = 'ເຮົາອາສາ House Asa', url = 'https://house-asa.onrender.com/', text = 'ແອັບເຊື່ອມຕໍ່ຜູ້ຕ້ອງການຄວາມຊ່ວຍເຫຼືອກັບອາສາສະໝັກໃນລາວ';
+    try {
+      if (isNative() && window.HouseAsaNative.shareText) window.HouseAsaNative.shareText(t, t + ': ' + text + '\n' + url);
+      else if (navigator.share) await navigator.share({ title: t, text, url });
+      else { await navigator.clipboard.writeText(t + ': ' + text + '\n' + url); toast('ຄັດລອກລິ້ງແລ້ວ ນຳໄປວາງເພື່ອແຊໄດ້'); }
+    } catch (e) { if (e.name !== 'AbortError') toast('ແຊບໍ່ສຳເລັດ', { kind: 'error' }); return; }
+    try { await api('POST', '/posts/0/share'); await reTotal(); } catch (e) { fail(e); }
   },
   like: async (b) => {
     const p = post(b.dataset.id); if (!p || p.busy) return; p.busy = true;

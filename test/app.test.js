@@ -149,6 +149,21 @@ test('ໂພສ, ໄລ, ແຊ, ຄອມເມັນ ແລະ ສິດຜູ
   assert.equal((await ok('GET', '/posts', { token: w.token }))[0].comments, 1);
   await ok('DELETE', '/admin/posts/' + p.id, { token });
   assert.equal((await ctx.db.all('PostComments')).length, 0);
+  // ໄລ, ແຊ, ຄຳເຫັນຕໍ່ຕົວແອັບ (id 0) ແລະ ຍອດລວມ
+  const before = (await ok('GET', '/config')).social;
+  for (const x of [u, u, w]) await ok('PUT', '/posts/0/like', { token: x.token, body: { liked: true } });
+  for (const x of [u, u]) await ok('POST', '/posts/0/share', { token: x.token });
+  await ok('POST', '/posts/0/comments', { token: w.token, body: { text: 'ດີຫຼາຍ' } });
+  assert.deepEqual((await ok('GET', '/config')).social, { likes: before.likes + 2, shares: before.shares + 1, comments: before.comments + 1 });
+  const p2 = await ok('POST', '/admin/posts', { token, body: { title: 'ຂ່າວ 2' } });
+  await ok('PUT', `/posts/${p2.id}/like`, { token: u.token, body: { liked: true } });
+  assert.deepEqual(await ok('GET', '/social', { token: u.token }), { liked: true, total: { likes: before.likes + 3, shares: before.shares + 1, comments: before.comments + 1 } });
+  await ok('PUT', '/posts/0/like', { token: u.token, body: { liked: false } });
+  assert.equal((await ok('GET', '/social', { token: u.token })).liked, false);
+  assert.equal((await call('GET', '/social')).status, 401);
+  assert.equal((await call('PUT', '/posts/0/like', { body: { liked: true } })).status, 401);
+  assert.equal((await call('DELETE', '/admin/posts/0', { token })).status, 404);
+  assert.equal((await ok('GET', '/admin/posts/0/comments', { token }))[0].text, 'ດີຫຼາຍ');
   // ເນື້ອຫາອື່ນໆ
   await ok('POST', '/admin/about', { token, body: { title: 'A', content: 'B' } });
   await ok('POST', '/admin/contacts', { token, body: { title: 'C' } });

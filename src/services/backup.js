@@ -91,7 +91,7 @@ export function createBackup(ctx) {
     await putBack('Notices', nt);
     const there = by(await db.all('Notices'), 'ID'), people = by(await db.all('Users'), 'ID');
     await putBack('Joins', (tables.Joins || []).filter((j) => there.has(String(j.NoticeID)) && (same(j.UserID, memberId) || nt.some((n) => same(n.ID, j.NoticeID))) && !['Deleted', undefined].includes(people.get(String(j.UserID))?.Status)));
-    const posts = by(await db.all('Posts'), 'ID');
+    const posts = by(await db.all('Posts'), 'ID'); posts.set('0', {});                 // 0 = ຕົວແອັບເອງ
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await putBack(t, tables[t].filter((x) => same(x.UserID, memberId) && posts.has(String(x.PostID))));
     ctx.events.toAll({ type: 'requests' });
     return { name: old.FullName };
@@ -103,7 +103,7 @@ export function createBackup(ctx) {
       const rows = []; for (const r of tables[t]) rows.push(t === 'Posts' ? { ...r, ImageURL: await photo(r.ImageURL) } : r);
       n += await putBack(t, rows);
     }
-    const posts = by(await db.all('Posts'), 'ID');
+    const posts = by(await db.all('Posts'), 'ID'); posts.set('0', {});                 // 0 = ຕົວແອັບເອງ
     for (const t of ['PostLikes', 'PostShares', 'PostComments']) await putBack(t, tables[t].filter((x) => posts.has(String(x.PostID)) && active(x)));
     ctx.events.toAll({ type: 'posts' });
     return { restored: n };

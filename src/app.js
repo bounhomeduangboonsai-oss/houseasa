@@ -59,7 +59,7 @@ export function createApp(ctx) {
   const media = (fn) => async (req, res) => { const f = await fn(req); res.type(f.mime).send(f.data); };
 
   // ---------- ບໍ່ຕ້ອງເຂົ້າສູ່ລະບົບ ----------
-  api.get('/config', h(async () => ({ settings: await content.settings(), vapidKey: push.vapidPublicKey, demo: cfg.demo, stats: await users.stats() })));
+  api.get('/config', h(async () => ({ settings: await content.settings(), vapidKey: push.vapidPublicKey, demo: cfg.demo, stats: await users.stats(), social: await content.social() })));
   api.get('/about', h(async () => ({ topics: await content.about(), contacts: await content.contacts() })));
   const big = express.json({ limit: '9mb' });                       // ມີຮູບ ແລະ ເອກະສານນຳ
   api.post('/auth/register', (req, res, next) => { if (limiter.hit('regtry:' + ip(req), 3600000) > 600) throw tooMany(); next(); }, big, h((req) => users.register(req.body, ip(req))));
@@ -83,6 +83,7 @@ export function createApp(ctx) {
   adm.patch('/staff/:id', h((req) => admin.editStaff(id(req), req.body)));
   adm.delete('/staff/:id', h((req) => admin.removeStaff(id(req))));
   const id = (req) => { const n = Number(req.params.id); if (!Number.isInteger(n) || n < 1) throw notFound(); return n; };
+  const postId = (req) => (req.params.id === '0' ? 0 : id(req));      // 0 = ຕົວແອັບເອງ
   const act = (action, fn, target = (req) => req.body?.title || req.params.id || '') => h(async (req) => { const out = await fn(req); await admin.audit(action, target(req)); return out; });
   // ສຳຮອງກ່ອນລຶບສິ່ງສຳຄັນທຸກເທື່ອ: ຖ້າສຳຮອງບໍ່ໄດ້ ຈະບໍ່ລຶບ
   adm.delete(/^\/(members|posts|notices|about|contacts|contact-items)\/\d+$/, async (req, res, next) => { await backup.create('delete', req.path.slice(1)); next(); });
@@ -120,7 +121,7 @@ export function createApp(ctx) {
   adm.post('/posts', act('ເພີ່ມໂພສ', (req) => content.addPost(req.body)));
   adm.put('/posts/:id', act('ແກ້ໄຂໂພສ', (req) => content.editPost(id(req), req.body)));
   adm.delete('/posts/:id', act('ລຶບໂພສ', (req) => content.removePost(id(req))));
-  adm.get('/posts/:id/comments', h((req) => content.comments(id(req), null)));
+  adm.get('/posts/:id/comments', h((req) => content.comments(postId(req), null)));
   adm.delete('/comments/:id', act('ລຶບຄຳຄິດເຫັນ', (req) => content.removeComment(id(req), null)));
   adm.put('/settings', act('ແກ້ໄຂການຕັ້ງຄ່າ', (req) => content.saveSettings(req.body), (req) => Object.keys(req.body || {}).join(', ')));
   adm.post('/about', act('ເພີ່ມຫົວຂໍ້ກ່ຽວກັບໂຄງການ', (req) => content.addAbout(req.body)));
@@ -187,10 +188,11 @@ export function createApp(ctx) {
   u.get('/notices/:id/attendees', h((req) => notices.attendees(req.me, id(req))));
   u.post('/notices/:id/report', h((req) => reports.createForNotice(req.me, id(req), req.body)));
   u.get('/posts', h((req) => content.posts(req.me.ID)));
-  u.put('/posts/:id/like', h((req) => { if (typeof req.body?.liked !== 'boolean') throw bad('ຂໍ້ມູນບໍ່ຖືກຕ້ອງ'); return content.like(req.me, id(req), req.body.liked); }));
-  u.post('/posts/:id/share', h((req) => content.share(req.me, id(req))));
-  u.get('/posts/:id/comments', h((req) => content.comments(id(req), req.me.ID)));
-  u.post('/posts/:id/comments', h((req) => content.addComment(req.me, id(req), req.body)));
+  u.put('/posts/:id/like', h((req) => { if (typeof req.body?.liked !== 'boolean') throw bad('ຂໍ້ມູນບໍ່ຖືກຕ້ອງ'); return content.like(req.me, postId(req), req.body.liked); }));
+  u.post('/posts/:id/share', h((req) => content.share(req.me, postId(req))));
+  u.get('/posts/:id/comments', h((req) => content.comments(postId(req), req.me.ID)));
+  u.get('/social', h((req) => content.appSocial(req.me)));
+  u.post('/posts/:id/comments', h((req) => content.addComment(req.me, postId(req), req.body)));
   u.delete('/comments/:id', h((req) => content.removeComment(id(req), req.me)));
   api.use(u);
   api.use(() => { throw notFound('ບໍ່ພົບທີ່ຢູ່ນີ້'); });

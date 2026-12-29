@@ -557,7 +557,7 @@ addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installer
 async function boot() {
   try {
     [S.config, S.me] = await Promise.all([api('GET', '/config'), S.token ? api('GET', '/me').catch((e) => { if (e.status === 401) return null; throw e; }) : null]);
-  } catch (e) { root.innerHTML = html`<main class="boot">${empty('info', e.message, '', html`<button type="button" class="btn" id="again">ລອງໃໝ່</button>`)}</main>`; $('#again').onclick = boot; return; }
+  } catch (e) { root.innerHTML = html`<main class="boot">${empty('info', e.message, '', html`<button type="button" class="btn" id="again">ລອງໃໝ່</button>`)}</main>`; $('#again').onclick = boot; addEventListener('online', () => { if ($('#again')) boot(); }, { once: true }); return; }
   if (S.me) { connect(); enablePush(api, S.config.vapidKey, false).catch(() => {}); }
   render();
 }

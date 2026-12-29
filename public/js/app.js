@@ -3,7 +3,7 @@ import { areaText, provinceName } from './regions.js';
 import { createNoticeViews, noticeCard } from './notices.js';
 import { drawCertificate, longDay } from './certificate.js';
 import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
-import { base } from './route.js';
+import { base, SITE } from './route.js';
 import { enablePush, disablePush, pushState, isNative, iosBrowser } from './push.js';
 
 const root = $('#root');
@@ -77,7 +77,7 @@ const Cord = html`<svg class="tie" viewBox="0 0 320 120" aria-hidden="true"><pat
 // ---------- ໜ້າຕ່າງໆ: ຄືນ {title, body, live, after} ----------
 /** ໜ້າໃບຢັ້ງຢືນ: ເປີດໄດ້ທຸກຄົນທີ່ມີລິ້ງ */
 const verifyView = async (code) => {
-  const c = await api('GET', '/certificates/' + encodeURIComponent(code || '')), link = location.origin + '/#/verify/' + c.code;
+  const c = await api('GET', '/certificates/' + encodeURIComponent(code || '')), link = SITE + '/#/verify/' + c.code;
   return { title: 'ໃບຢັ້ງຢືນ ' + c.name, wide: true, body: html`${S.me && back('#/service', 'ຊົ່ວໂມງອາສາ')}<h1 tabindex="-1">ໃບຢັ້ງຢືນຖືກຕ້ອງ</h1>
     <p class="idok">${icon('shield')}ອອກໂດຍໂຄງການ ເຮົາອາສາ</p>
     <dl class="facts"><div><dt>ຊື່</dt><dd>${c.name}</dd></div>${c.org && html`<div><dt>ໃນນາມ</dt><dd>${c.org}</dd></div>`}<div><dt>ຊ່ວຍເຫຼືອ</dt><dd>${c.jobs} ຄັ້ງ, ${c.hours} ຊົ່ວໂມງ</dd></div><div><dt>ໄລຍະເວລາ</dt><dd>${longDay(c.from)}${c.from !== c.to && ` ຫາ ${longDay(c.to)}`}</dd></div><div><dt>ວັນທີອອກ</dt><dd>${longDay(c.issuedAt)}</dd></div><div><dt>ລະຫັດ</dt><dd>${c.code}</dd></div></dl>
@@ -477,7 +477,7 @@ const actions = {
     try { await api('PUT', '/posts/0/like', { liked }); await reTotal(); toast(liked ? 'ຂອບໃຈທີ່ໄລແອັບ ເຮົາອາສາ' : 'ຖອນໄລແລ້ວ'); } catch (e) { fail(e); } delete b.dataset.busy;
   },
   'app-share': async () => {
-    const t = 'ເຮົາອາສາ House Asa', url = 'https://house-asa.onrender.com/', text = 'ແອັບເຊື່ອມຕໍ່ຜູ້ຕ້ອງການຄວາມຊ່ວຍເຫຼືອກັບອາສາສະໝັກໃນລາວ';
+    const t = 'ເຮົາອາສາ House Asa', url = SITE + '/', text = 'ແອັບເຊື່ອມຕໍ່ຜູ້ຕ້ອງການຄວາມຊ່ວຍເຫຼືອກັບອາສາສະໝັກໃນລາວ';
     try {
       if (isNative() && window.HouseAsaNative.shareText) window.HouseAsaNative.shareText(t, t + ': ' + text + '\n' + url);
       else if (navigator.share) await navigator.share({ title: t, text, url });
@@ -492,7 +492,7 @@ const actions = {
   },
   share: async (b) => {
     const p = post(b.dataset.id); if (!p) return;
-    const url = location.origin + '/', short = p.content.replace(/\s+/g, ' ').slice(0, 140), text = p.title + (short ? '\n\n' + short : '') + '\n\n' + url;
+    const url = SITE + '/', short = p.content.replace(/\s+/g, ' ').slice(0, 140), text = p.title + (short ? '\n\n' + short : '') + '\n\n' + url;
     try {
       if (isNative() && window.HouseAsaNative.shareText) window.HouseAsaNative.shareText(p.title, text);
       else if (navigator.share) await navigator.share({ title: p.title, text });

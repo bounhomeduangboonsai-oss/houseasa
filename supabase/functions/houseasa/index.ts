@@ -5,8 +5,9 @@ const PATH = /^\/(api\/[\w\-./]+|files\/[a-f0-9]{24}|healthz|ui\.json|(js|css|fo
 const METHODS = 'GET, POST, PUT, PATCH, DELETE', MAX = 12 * 1024 * 1024;
 const PASS = ['authorization', 'content-type', 'accept', 'range', 'if-none-match'];
 const BACK = ['content-type', 'content-disposition', 'cache-control', 'etag', 'accept-ranges', 'content-range', 'retry-after'];
+const ORIGINS = new Set([UP, 'https://house-asa.web.app', 'https://house-asa.firebaseapp.com']);
 const CORS = {
-  'access-control-allow-origin': UP, 'access-control-allow-methods': METHODS, 'access-control-allow-headers': 'authorization, content-type, range',
+  vary: 'Origin', 'access-control-allow-methods': METHODS, 'access-control-allow-headers': 'authorization, content-type, range',
   'access-control-expose-headers': 'content-disposition, content-range, accept-ranges', 'access-control-max-age': '7200', 'x-content-type-options': 'nosniff',
 };
 const say = (status: number, code: string, message: string) => new Response(JSON.stringify({ error: { code, message } }), { status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8' } });
@@ -21,6 +22,12 @@ const gatewayKey = () => key ??= (async () => {
 })().catch((e) => { key = null; console.error(String(e)); return ''; });
 
 Deno.serve(async (req) => {
+  const res = await handle(req), o = req.headers.get('origin') ?? '';
+  res.headers.set('access-control-allow-origin', ORIGINS.has(o) ? o : UP);
+  return res;
+});
+
+async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const u = new URL(req.url), path = u.pathname.replace(/^(\/functions\/v1)?\/houseasa/, '');
   if (!PATH.test(path) || path.includes('..')) return say(404, 'not_found', 'ບໍ່ພົບທີ່ຢູ່ນີ້');
@@ -50,4 +57,4 @@ Deno.serve(async (req) => {
     clearTimeout(timer); console.error(req.method, path, String(e));
     return say(502, 'gateway', 'ຕິດຕໍ່ເຊີບເວີບໍ່ໄດ້ ກະລຸນາລອງໃໝ່');
   }
-});
+}

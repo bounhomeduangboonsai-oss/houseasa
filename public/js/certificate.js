@@ -3,7 +3,7 @@ const W = 2480, H = 1754, GREEN = '#0F3D2E', LEAF = '#1C6A4A', SUN = '#E9B400', 
 const MONTHS = ['ມັງກອນ', 'ກຸມພາ', 'ມີນາ', 'ເມສາ', 'ພຶດສະພາ', 'ມິຖຸນາ', 'ກໍລະກົດ', 'ສິງຫາ', 'ກັນຍາ', 'ຕຸລາ', 'ພະຈິກ', 'ທັນວາ'];
 export const longDay = (s) => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return d ? `${d} ${MONTHS[m - 1]} ${y}` : ''; };
 export const monthName = (s) => { const [y, m] = s.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
-const image = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+const image = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); if (!src.startsWith('/')) i.crossOrigin = 'anonymous'; i.src = src; });
 
 export async function drawCertificate(c, { logo, address }) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
@@ -13,7 +13,7 @@ export async function drawCertificate(c, { logo, address }) {
   // ເສັ້ນຝ້າຍ: ດ້າຍຜູກແຂນ 2 ເສັ້ນຟັ່ນກັນອ້ອມກອບ
   const twist = (x0, y0, len, down) => { for (const [col, ph] of [[SUN, 0], [LEAF, Math.PI]]) { g.beginPath(); for (let i = 0; i <= len; i += 4) { const o = Math.sin(i / len * Math.PI * 2 * Math.round(len / 60) + ph) * 9; down ? g.lineTo(x0 + o, y0 + i) : g.lineTo(x0 + i, y0 + o); } g.strokeStyle = col; g.lineWidth = 6; g.stroke(); } };
   twist(105, 105, W - 210); twist(105, H - 105, W - 210); twist(105, 105, H - 210, true); twist(W - 105, 105, H - 210, true);
-  const im = await image(logo.startsWith('/') ? logo : '/icons/icon.svg'); if (im) { const k = Math.min(190 / im.width, 190 / im.height); g.drawImage(im, W / 2 - im.width * k / 2, 175, im.width * k, im.height * k); }
+  const im = await image(/^\/|\/files\/[a-f0-9]{24}$/.test(logo) ? logo : '/icons/icon.svg'); if (im) { const k = Math.min(190 / im.width, 190 / im.height); g.drawImage(im, W / 2 - im.width * k / 2, 175, im.width * k, im.height * k); }
   g.textAlign = 'center';
   const line = (t, y, font, col = INK, max = W - 420) => { g.font = font; g.fillStyle = col; g.fillText(t, W / 2, y, max); };
   line('ໂຄງການ ເຮົາອາສາ', 445, '700 54px LaoHead', LEAF);

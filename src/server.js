@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { createContext } from './context.js';
 import { createApp } from './app.js';
 import { createGoogleAuth } from './lib/google-auth.js';
 import { openDatabase } from './lib/migrate.js';
+import { publishSite } from './lib/hosting.js';
 
 try { process.loadEnvFile(); } catch { /* ບໍ່ມີ .env: ໃຊ້ຄ່າຈາກ hosting */ }
 let cfg;
@@ -24,6 +26,11 @@ if (opened.backend?.gatewayKey) ctx.gatewayKey = await opened.backend.gatewayKey
 const server = createApp(ctx).listen(cfg.port, (err) => {
   if (err) { console.error('ເປີດພອດ ' + cfg.port + ' ບໍ່ໄດ້: ' + err.message); process.exit(1); }
   ctx.log.info('start', `ເປີດແລ້ວທີ່ http://localhost:${cfg.port} (${cfg.demo ? 'ໂໝດຕົວຢ່າງ' : ctx.databaseName})`);
+  if (cfg.onRender && auth) ctx.background((async () => {
+    const { headers } = await (await fetch(`http://localhost:${cfg.port}/ui.json`)).json();
+    const r = await publishSite({ project: cfg.projectId, auth, dir: fileURLToPath(new URL('../public', import.meta.url)), headers });
+    ctx.log.info('hosting', r.changed ? `ເອົາໜ້າເວັບຂຶ້ນແລ້ວ ${r.files} ໄຟລ໌: https://${cfg.projectId}.web.app` : 'ໜ້າເວັບເປັນລຸ້ນຫຼ້າສຸດແລ້ວ');
+  })());
   if (cfg.demo) console.log('\n  ອາສາສະໝັກ: volunteer / demo1234\n  ຜູ້ຂໍ:       helper / demo1234\n  ຜູ້ດູແລ:     admin / admin1234  (ທີ່ /admin)\n');
 });
 if (opened.catchUp) for (const s of [45, 150]) setTimeout(() => ctx.background(opened.catchUp().then((n) => n && ctx.db.clear())), s * 1000).unref();

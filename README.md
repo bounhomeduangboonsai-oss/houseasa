@@ -19,3 +19,10 @@ npm test
 ## ເສັ້ນທາງສຳຮອງ
 
 ບາງເຄືອຂ່າຍເປີດ onrender.com ບໍ່ໄດ້. Edge Function `supabase/functions/houseasa` ຮັບຄຳຂໍທາງ supabase.co ແລ້ວສົ່ງຕໍ່ຫາເຊີບເວີ. `public/js/route.js` ເລືອກທາງທີ່ໃຊ້ໄດ້ເອງ. ແອັບ Android 3.3 ຂຶ້ນໄປເກັບໜ້າຈໍໄວ້ໃນເຄື່ອງ (`/ui.json`) ແລະ ໃຊ້ທາງນີ້ກ່ອນ.
+
+## ທີ່ຢູ່ເວັບ
+
+- `https://house-asa.web.app`: ທີ່ຢູ່ສາທາລະນະ (Firebase Hosting). ເຊີບເວີເອົາ `public/` ຂຶ້ນເອງຕອນເປີດ ຖ້າໜ້າຈໍປ່ຽນ (`src/lib/hosting.js`).
+- `https://house-asa.web.app/info/`: ໜ້າແນະນຳ. `site/` ເປັນສຳເນົາດຽວກັນທີ່ house-asa.onrender.com.
+- `https://houseasa.onrender.com`: ເຊີບເວີ. ແອັບ Android ໃຊ້ຊື່ນີ້ພາຍໃນ ແຕ່ຮັບສົ່ງຂໍ້ມູນທາງ Supabase.
+

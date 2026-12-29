@@ -474,3 +474,25 @@ test('ທາງ Supabase: ເຊື່ອ IP ສະເພາະເມື່ອ�
   assert.match(ui.files['/'], /<title>/); assert.ok(ui.files['/admin'] && ui.files['/js/route.js'] && ui.files['/css/app.css']); assert.match(ui.headers['Content-Security-Policy'], /connect-src 'self' https:\/\/[a-z]+\.supabase\.co/);
   assert.equal((await fetch(base + '/ui.json?have=' + ui.hash)).status, 204);
 });
+test('Firebase Hosting: ເອົາຂຶ້ນສະເພາະເມື່ອປ່ຽນ ແລະ ໜ້າແນະນຳ 2 ບ່ອນຄືກັນ', async () => {
+  const { publishSite } = await import('../src/lib/hosting.js'), fs = await import('node:fs/promises'), dir = new URL('../public', import.meta.url).pathname;
+  const calls = [], live = []; let labels, config, uploads = 0;
+  const fetchImpl = async (url, o) => {
+    calls.push(o.method + ' ' + url.replace(/^https:\/\/[^/]+\//, '')); const j = (x, status = 200) => new Response(JSON.stringify(x), { status }); assert.equal(o.headers.authorization, 'Bearer t');
+    if (o.method === 'GET') return live.length ? j({ releases: [{ version: { labels } }] }) : j({ error: 'none' }, 404);
+    if (url.endsWith('/versions')) { ({ labels, config } = JSON.parse(o.body)); return j({ name: 'sites/p/versions/1' }); }
+    if (url.endsWith(':populateFiles')) { const f = JSON.parse(o.body).files; assert.ok(f['/index.html'] && f['/js/route.js'] && f['/info/index.html'] && f['/sw.js']); return j({ uploadRequiredHashes: Object.values(f).slice(0, 2), uploadUrl: 'https://up.example/x' }); }
+    if (url.startsWith('https://up.example/')) { uploads++; return new Response(''); }
+    if (url.includes('/releases?')) live.push(1);
+    return j({});
+  };
+  const go = () => publishSite({ project: 'p', auth: { token: async () => 't' }, dir, headers: { 'Content-Security-Policy': 'x' }, fetchImpl });
+  assert.equal((await go()).changed, true); assert.equal(uploads, 2); assert.ok(calls.includes('POST v1beta1/projects/p/sites?siteId=p')); assert.equal(config.headers[0].headers['Content-Security-Policy'], 'x');
+  const n = calls.length; assert.equal((await go()).changed, false); assert.equal(calls.length, n + 1);
+  for (const f of ['index.html', 'style.css', 'wake.js']) assert.equal(await fs.readFile(dir + '/info/' + f, 'utf8'), await fs.readFile(dir + '/../site/' + f, 'utf8'));
+});
+test('CORS ສະເພາະເວັບຂອງເຮົາ', async () => {
+  const o = (origin) => fetch(base + '/api/config', { method: 'OPTIONS', headers: { origin } });
+  assert.equal((await o('https://house-asa.web.app')).headers.get('access-control-allow-origin'), 'https://house-asa.web.app');
+  assert.equal((await o('https://evil.example')).headers.get('access-control-allow-origin'), null);
+});

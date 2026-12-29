@@ -1,4 +1,4 @@
-import { reach } from './route.js';
+import { reach, inbound, outbound } from './route.js';
 import { PROVINCES } from './regions.js';
 // ເຄື່ອງມືທີ່ໃຊ້ຮ່ວມກັນລະຫວ່າງແອັບ ແລະ ໜ້າຜູ້ດູແລ
 import { ICONS } from './icons.js';
@@ -60,12 +60,12 @@ export function createApi({ base, getToken, onExpired }) {
       res = await reach(base + path, {
         method, signal: AbortSignal.timeout(90000),
         headers: { ...(token && { authorization: 'Bearer ' + token }), ...(body !== undefined && { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }) },
-        body: body === undefined ? undefined : raw ? body : JSON.stringify(body)
+        body: body === undefined ? undefined : raw ? body : outbound(JSON.stringify(body))
       });
     } catch { throw new ApiError(0, 'offline', navigator.onLine === false ? 'ບໍ່ມີອິນເຕີເນັດ ກະລຸນາກວດການເຊື່ອມຕໍ່ ແລ້ວລອງໃໝ່' : 'ຕິດຕໍ່ເຊີບເວີບໍ່ໄດ້ ກະລຸນາລອງໃໝ່'); }
     finally { clearTimeout(t); if (shown) slow(false); }
     if (res.ok && /csv|^(image|audio)\//.test(res.headers.get('content-type') || '')) return res.blob();
-    const j = await res.json().catch(() => null);
+    const j = await res.text().then((t) => JSON.parse(inbound(t))).catch(() => null);
     if (res.ok && j !== null) return j;
     const e = new ApiError(res.status, j?.error?.code || 'server', j?.error?.message || 'ເຊີບເວີມີບັນຫາຊົ່ວຄາວ ກະລຸນາລອງໃໝ່');
     if (e.status === 401 && token && token === getToken()) onExpired(e);

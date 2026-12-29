@@ -2,6 +2,7 @@
 import { html, icon, $, linkify, ago, dayText, laoToday, toast, ask, busy, avatar, field, choice, empty, shrinkImage, select } from './lib.js';
 import { PROVINCES, provinceName } from './regions.js';
 import { isNative } from './push.js';
+import { SITE } from './route.js';
 
 export const KINDS = [['Volunteer', 'ຮັບສະໝັກອາສາສະໝັກ'], ['Activity', 'ກິດຈະກຳ'], ['Meeting', 'ກອງປະຊຸມ'], ['Training', 'ຝຶກອົບຮົມ'], ['Support', 'ຊ່ວຍເຫຼືອງົບປະມານ ຫຼື ອຸປະກອນ'], ['Other', 'ອື່ນໆ']];
 export const kindName = (k) => (KINDS.find(([v]) => v === k) || KINDS[5])[1];
@@ -42,7 +43,7 @@ export function createNoticeViews({ S, api, go, back, render, REASONS }) {
         <div class="field"><label for="kindFilter">ສະແດງ</label><select id="kindFilter"><option value="">ທຸກປະເພດ</option>${KINDS.map(([k, l]) => html`<option value="${k}"${k === filter && html` selected`}>${l}</option>`)}</select></div>${select('areaFilter', 'ແຂວງ', [['', 'ທຸກແຂວງ'], ...PROVINCES], area, { required: false, id: 'areaFilter' })}<div id="noticeList">${listHtml(all)}</div>` };
     },
     async notice(id) {
-      const n = await api('GET', '/notices/' + id), st = state(n), link = location.origin + '/#/notice/' + n.id;
+      const n = await api('GET', '/notices/' + id), st = state(n), link = SITE + '/#/notice/' + n.id;
       const att = n.mine && n.joinable ? await api('GET', `/notices/${id}/attendees`) : [], contact = (ic, l, t, href, act) => html`<li><div class="menu-row"><span>${l}<span class="soft">${t}</span></span><a class="btn small" href="${href}"${/^http/.test(href) && html` target="_blank" rel="noopener noreferrer"`}>${icon(ic)}${act}<span class="sr"> ${l}</span></a></div></li>`;
       return { title: n.title, live: ['notices'], notice: n, attendees: att, body: html`${back('#/notices' + (n.mine ? '/mine' : ''), 'ປະກາດ')}<p class="kind">${kindName(n.kind)}</p><h1 tabindex="-1">${n.title}</h1>
         <div class="person">${avatar(n.org.photoUrl)}<div><strong>${n.org.name}</strong>${n.org.verified && html`<span class="idok">${icon('shield')}ອົງກອນຢືນຢັນແລ້ວ</span>`}<span class="soft">${ago(n.createdAt)}</span></div></div>

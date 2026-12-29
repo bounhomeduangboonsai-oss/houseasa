@@ -1,16 +1,22 @@
 // ເສັ້ນທາງໄປຫາເຊີບເວີ. ບາງເຄືອຂ່າຍເປີດ onrender.com ບໍ່ໄດ້ ຈຶ່ງມີທາງສຳຮອງຜ່ານ Supabase (supabase/functions/houseasa)
-const HOST = 'houseasa.onrender.com', KEY = 'houseasa_route';
+const HOST = 'houseasa.onrender.com', DIRECT = 'https://' + HOST, KEY = 'houseasa_route';
 const GATEWAY = 'https://bdoednaisgwysmkzxpvi.supabase.co/functions/v1/houseasa';
 const app = () => { try { return window.HouseAsaNative?.gateway?.() === true; } catch { return false; } };
 const local = /^(localhost|127\.|\[)/.test(location.hostname);
-/** '' = ທາງກົງ. ແອັບ Android ໃຊ້ທາງ Supabase ກ່ອນ, browser ໃຊ້ທາງກົງກ່ອນ */
-const routes = local ? [''] : location.hostname !== HOST ? [GATEWAY] : app() ? [GATEWAY, ''] : ['', GATEWAY];
+const here = location.hostname === HOST;
+/** ທີ່ຢູ່ສາທາລະນະ (Firebase Hosting) ທີ່ເປີດໄດ້ທຸກເຄືອຂ່າຍ: ໃຊ້ໃນລິ້ງທີ່ແຊ */
+export const SITE = local ? location.origin : 'https://house-asa.web.app';
+/** '' = ທາງກົງ. ໜ້າທີ່ເປີດຈາກເຊີບເວີເອງໃຊ້ທາງກົງກ່ອນ, ນອກນັ້ນໃຊ້ທາງ Supabase ກ່ອນ */
+const routes = local ? [''] : here ? (app() ? [GATEWAY, ''] : ['', GATEWAY]) : [GATEWAY, DIRECT];
 let at = 0; try { if (!app() && localStorage.getItem(KEY) === GATEWAY) at = Math.max(0, routes.indexOf(GATEWAY)); } catch { /* ໂໝດສ່ວນຕົວ */ }
 const use = (i) => { at = i; try { localStorage.setItem(KEY, routes[i]); } catch { /* ໂໝດສ່ວນຕົວ */ } };
 const send = (i, path, init) => fetch(routes[i] + path, init);
 const up = (i) => send(i, '/healthz', { cache: 'no-store', signal: AbortSignal.timeout(80000) }).then((r) => r.ok, () => false);
 
 export const base = () => routes[at];
+// ຮູບ ແລະ ສຽງ (/files/…) ບໍ່ໄດ້ຢູ່ໃນ web.app: ໃສ່ທີ່ຢູ່ເຕັມຕອນຮັບ ແລະ ຕັດອອກຕອນສົ່ງຄືນ
+export const inbound = (t) => (local || here ? t : t.replaceAll('"/files/', `"${routes[at]}/files/`));
+export const outbound = (t) => (local || here ? t : routes.reduce((s, r) => s.replaceAll(`"${r}/files/`, '"/files/'), t));
 /** fetch ທີ່ປ່ຽນເສັ້ນທາງເອງເມື່ອທາງປັດຈຸບັນຂາດ */
 export async function reach(path, init = {}) {
   const from = at, other = 1 - from;

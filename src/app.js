@@ -11,6 +11,10 @@ import { MAX_DOC } from './lib/files.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
+// ທາງໄປຫາເຊີບເວີ (public/js/route.js) ແລະ ເວັບອື່ນທີ່ໃຊ້ເຊີບເວີນີ້ໄດ້
+const ROUTES = ['https://bdoednaisgwysmkzxpvi.supabase.co', 'https://houseasa.onrender.com'];
+const SITES = new Set(['https://house-asa.web.app', 'https://house-asa.firebaseapp.com']);
+
 export function createApp(ctx) {
   const { cfg, db, users, requests, content, admin, files, push, events, limiter, log, backup, reports, chat, impact, notices } = ctx;
   const app = express();
@@ -18,8 +22,8 @@ export function createApp(ctx) {
   app.set('trust proxy', cfg.trustProxy);
   app.use(helmet({
     contentSecurityPolicy: { useDefaults: false, directives: {
-      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'", 'https://bdoednaisgwysmkzxpvi.supabase.co'],
-      imgSrc: ["'self'", 'data:', 'blob:', 'https://drive.google.com', 'https://*.googleusercontent.com'], mediaSrc: ["'self'", 'blob:'],
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'", ...ROUTES],
+      imgSrc: ["'self'", 'data:', 'blob:', ...ROUTES, 'https://drive.google.com', 'https://*.googleusercontent.com'], mediaSrc: ["'self'", 'blob:', ...ROUTES],
       workerSrc: ["'self'"], manifestSrc: ["'self'"], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"]
     } },
     crossOriginEmbedderPolicy: false, referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
@@ -33,10 +37,18 @@ export function createApp(ctx) {
   const bearer = (req) => (/^Bearer (.+)$/.exec(req.get('authorization') || '') || [])[1];
   const h = (fn) => async (req, res) => { const out = await fn(req, res); if (!res.headersSent) res.json(out ?? { ok: true }); };
 
+  app.use(['/api', '/files', '/healthz'], (req, res, next) => {
+    const o = req.get('origin');
+    if (!SITES.has(o)) return next();
+    res.set({ 'Access-Control-Allow-Origin': o, Vary: 'Origin', 'Access-Control-Expose-Headers': 'Content-Disposition, Content-Range, Accept-Ranges' });
+    if (req.method !== 'OPTIONS') return next();
+    res.set({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Allow-Headers': 'authorization, content-type, range', 'Access-Control-Max-Age': '7200' }).status(204).end();
+  });
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.get('/files/:id', async (req, res) => {
     const f = /^[a-f0-9]{24}$/.test(req.params.id) ? await files.read(req.params.id) : null;
     if (!f) throw notFound('ບໍ່ພົບໄຟລ໌');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.type(f.mime);
     if (!/^(image|audio)\//.test(f.mime)) res.setHeader('Content-Disposition', `attachment; filename="document"; filename*=UTF-8''${encodeURIComponent(f.name || 'document').replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}`);

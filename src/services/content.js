@@ -1,6 +1,6 @@
 // ຂໍ້ຄວາມໜ້າເວັບ, ກ່ຽວກັບໂຄງການ, ຊ່ອງທາງຕິດຕໍ່ ແລະ ໂພສປະຊາສຳພັນ
 import { bad, forbidden, notFound, tooMany } from '../lib/errors.js';
-import { same, by, text, httpUrl, imageUrl, driveId } from '../lib/util.js';
+import { same, by, text, httpUrl, contactUrl, imageUrl, driveId } from '../lib/util.js';
 
 export const DEFAULTS = {
   WelcomeTitle: 'ສະບາຍດີ! ຍິນດີຕ້ອນຮັບທຸກໆທ່ານເຂົ້າສູ່ ເຮົາອາສາ',
@@ -54,7 +54,7 @@ export function createContent(ctx) {
     const subs = (await db.all('ComplaintSubTopics')).sort(order);
     return (await db.all('ComplaintTopics')).sort(order).map((t) => ({
       id: t.ID, title: t.Title,
-      items: subs.filter((s) => same(s.TopicID, t.ID)).map((s) => ({ id: s.ID, text: s.Text || '', phone: String(s.Phone || ''), url: httpUrl(s.URL) }))
+      items: subs.filter((s) => same(s.TopicID, t.ID)).map((s) => ({ id: s.ID, text: s.Text || '', phone: String(s.Phone || ''), url: contactUrl(s.URL) }))
     }));
   }
   const title = (b) => ({ Title: text(b?.title, 'ຊື່ຫົວຂໍ້', { max: 150 }) });
@@ -62,8 +62,8 @@ export function createContent(ctx) {
   async function editContact(id, b) { if (!(await db.update('ComplaintTopics', id, title(b)))) throw notFound(); }
   async function removeContact(id) { await db.remove('ComplaintTopics', id); await db.removeWhere('ComplaintSubTopics', (s) => same(s.TopicID, id)); }
   function itemRec(b) {
-    const r = { Text: text(b?.text, 'ຂໍ້ຄວາມ', { min: 0, max: 300 }), Phone: text(b?.phone, 'ເບີໂທ', { min: 0, max: 40 }), URL: httpUrl(b?.url) };
-    if (String(b?.url || '').trim() && !r.URL) throw bad('ລິ້ງຕ້ອງຂຶ້ນຕົ້ນດ້ວຍ https://');
+    const r = { Text: text(b?.text, 'ຂໍ້ຄວາມ', { min: 0, max: 300 }), Phone: text(b?.phone, 'ເບີໂທ', { min: 0, max: 40 }), URL: contactUrl(b?.url) };
+    if (String(b?.url || '').trim() && !r.URL) throw bad('ໃສ່ອີເມວ ເຊັ່ນ name@example.org ຫຼື ລິ້ງທີ່ຂຶ້ນຕົ້ນດ້ວຍ https://');
     if (!r.Text && !r.Phone && !r.URL) throw bad('ກະລຸນາປ້ອນຂໍ້ມູນຢ່າງໜ້ອຍ 1 ຊ່ອງ');
     return r;
   }

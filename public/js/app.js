@@ -312,7 +312,7 @@ const views = {
       <p class="center"><a class="soft" href="/admin">ສຳລັບຜູ້ດູແລລະບົບ</a></p>` };
   }
 };
-const contacts = (list) => list.map((c) => html`<h2>${c.title}</h2><ul class="menu">${c.items.map((i) => html`<li><div class="menu-row"><span>${i.text || i.phone || i.url}${i.text && i.phone && html`<span class="soft">${i.phone}</span>`}</span>${i.phone && html`<a class="btn small" href="tel:${i.phone.replace(/[^\d+]/g, '')}">${icon('phone')}ໂທ<span class="sr"> ${i.phone}</span></a>`}${i.url && html`<a class="btn small" href="${i.url}" target="_blank" rel="noopener noreferrer">${icon('link')}ເປີດ</a>`}</div></li>`)}</ul>`);
+const contacts = (list) => list.map((c) => html`<h2>${c.title}</h2><ul class="menu">${c.items.map((i) => { const mail = /^mailto:/.test(i.url) && i.url.slice(7); return html`<li><div class="menu-row"><span>${i.text || i.phone || mail || i.url}${i.text && i.phone && html`<span class="soft">${i.phone}</span>`}${mail && (i.text || i.phone) && html`<span class="soft">${mail}</span>`}</span>${i.phone && html`<a class="btn small" href="tel:${i.phone.replace(/[^\d+]/g, '')}">${icon('phone')}ໂທ<span class="sr"> ${i.phone}</span></a>`}${mail ? html`<a class="btn small" href="${i.url}">${icon('text')}ຂຽນອີເມວ<span class="sr"> ຫາ ${mail}</span></a>` : i.url && html`<a class="btn small" href="${i.url}" target="_blank" rel="noopener noreferrer">${icon('link')}ເປີດ</a>`}</div></li>`; })}</ul>`);
 async function showContacts(el) {
   const fill = (a) => { const t = a && String(html`${contacts(a.contacts)}`); if (t && el?.isConnected && el.dataset.t !== t) { el.dataset.t = t; el.innerHTML = t; } };
   fill(glance('/about')); fill(await api('GET', '/about', undefined, { quiet: true, fresh: true }).catch(() => null));

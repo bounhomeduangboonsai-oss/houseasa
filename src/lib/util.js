@@ -26,6 +26,12 @@ export function httpUrl(raw, max = 1000) {
   try { const u = new URL(s); return (u.protocol === 'https:' || u.protocol === 'http:') && s.length <= max ? u.href : ''; } catch { return ''; }
 }
 
+/** ລິ້ງເວັບ ຫຼື ອີເມວ (ພິມອີເມວລ້າໆກໍໄດ້) */
+export function contactUrl(raw) {
+  const s = String(raw ?? '').trim(), m = /^(?:mailto:)?([\w.+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.exec(s);
+  return m && s.length <= 200 ? 'mailto:' + m[1] : httpUrl(s);
+}
+
 /** ຮູບເກົ່າໃນ Google Drive (uc?id=) ໃຊ້ໃນ <img> ບໍ່ໄດ້ແລ້ວ -> ໃຊ້ thumbnail ແທນ */
 export function driveId(u) {
   const s = String(u || '');

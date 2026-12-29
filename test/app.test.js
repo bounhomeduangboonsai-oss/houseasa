@@ -169,7 +169,9 @@ test('ໂພສ, ໄລ, ແຊ, ຄອມເມັນ ແລະ ສິດຜູ
   await ok('POST', '/admin/contacts', { token, body: { title: 'C' } });
   let a = await ok('GET', '/about');
   await ok('POST', `/admin/contacts/${a.contacts[0].id}/items`, { token, body: { text: 't', phone: '021', url: 'https://x.la' } });
-  assert.equal((await call('POST', `/admin/contacts/${a.contacts[0].id}/items`, { token, body: { text: 't', url: 'javascript:1' } })).status, 400);
+  for (const url of ['javascript:1', 'mailto:a@b.la?bcc=x@y.la', 'a@b', 'mailto:']) assert.equal((await call('POST', `/admin/contacts/${a.contacts[0].id}/items`, { token, body: { text: 't', url } })).status, 400, url);
+  await ok('POST', `/admin/contacts/${a.contacts[0].id}/items`, { token, body: { text: '', url: ' info@rdalaos.org ' } });
+  { const it = (await ok('GET', '/about')).contacts[0].items; assert.equal(it.at(-1).url, 'mailto:info@rdalaos.org'); await ok('DELETE', '/admin/contact-items/' + it.at(-1).id, { token }); }
   a = await ok('GET', '/about'); assert.equal(a.contacts[0].items[0].url, 'https://x.la/');
   assert.equal((await ok('PUT', '/admin/settings', { token, body: { FooterText: 'ໃໝ່' } })).FooterText, 'ໃໝ່');
   assert.equal((await call('PUT', '/admin/settings', { token, body: { Hacked: '1' } })).status, 400);

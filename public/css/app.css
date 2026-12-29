@@ -211,3 +211,4 @@ input[type=file].sr{border:0;padding:0}
 .kind{color:var(--orange);font-weight:700;font-size:.95rem;margin:0}.notice>*{display:block}.notice strong{font:700 1.15rem/1.5 LaoHead,Lao,sans-serif}.notice .i{margin-right:.4rem}.notice .cover{margin-bottom:.6rem}
 .shots{display:grid;gap:.75rem;margin:1rem 0}.shots img{width:100%;height:auto;border-radius:.5rem;border:1px solid var(--line)}
 .keep .thumb{width:5rem;height:4rem;object-fit:cover;border-radius:.4rem;margin-left:auto}
+.field .show-pw{display:flex;align-items:center;gap:.8rem;width:fit-content;min-height:2.75rem;margin:.25rem 0 0 .25rem;font-weight:400;font-size:1rem}

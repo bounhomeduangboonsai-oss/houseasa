@@ -126,8 +126,12 @@ export const field = (name, label, { type = 'text', value = '', hint = '', requi
   const id = 'f-' + name, more = new Safe(Object.entries(attrs).filter(([, v]) => v !== false && v !== undefined).map(([k, v]) => ` ${k}="${put(String(v === true ? '' : v))}"`).join(''));
   const common = html`id="${id}" name="${name}"${required ? new Safe(' required') : ''}${hint ? html` aria-describedby="${id}-h"` : ''}${more}`;
   return html`<div class="field"><label for="${id}">${label}${!required && type !== 'search' && html` <span class="soft">(ບໍ່ບັງຄັບ)</span>`}</label>
-    ${type === 'textarea' ? html`<textarea ${common}>${value}</textarea>` : html`<input type="${type}" value="${value}" ${common}>`}${hint && html`<p class="hint" id="${id}-h">${hint}</p>`}</div>`;
+    ${type === 'textarea' ? html`<textarea ${common}>${value}</textarea>` : html`<input type="${type}" value="${value}" ${common}${type === 'password' && html` autocapitalize="none" autocorrect="off" spellcheck="false"`}>`}${type === 'password' && html`<label class="tick show-pw"><input type="checkbox" data-show="${id}"><span>${/^ລະຫັດ/.test(label) ? 'ສະແດງ' + label : 'ສະແດງລະຫັດຜ່ານ'}</span></label>`}${hint && html`<p class="hint" id="${id}-h">${hint}</p>`}</div>`;
 };
+// ກ່ອງ “ສະແດງລະຫັດຜ່ານ”: ປິດໄວ້ຕັ້ງແຕ່ຕົ້ນ ແລະ ເຊື່ອງຄືນຕອນສົ່ງ ເພື່ອບໍ່ໃຫ້ browser ຈື່ລະຫັດເປັນຂໍ້ຄວາມທຳມະດາ
+const showPw = (box, on) => { const x = document.getElementById(box.dataset.show); if (x) x.type = on ? 'text' : 'password'; };
+document.addEventListener('change', (e) => { if (e.target.dataset?.show) showPw(e.target, e.target.checked); });
+document.addEventListener('submit', (e) => $$('[data-show]:checked', e.target).forEach((b) => { b.checked = false; showPw(b, false); }), true);
 export const choice = (name, legend, options, value, required = true) => html`<fieldset class="field"><legend>${legend}${!required && html` <span class="soft">(ບໍ່ບັງຄັບ)</span>`}</legend><div class="choices">${options.map(([v, l]) => html`<label class="choice"><input type="radio" name="${name}" value="${v}"${required && html` required`}${v === value ? new Safe(' checked') : ''}><span>${l}</span></label>`)}</div></fieldset>`;
 /** ເລືອກໄດ້ຫຼາຍຢ່າງ */
 export const checks = (name, legend, options, values = [], hint = '') => html`<fieldset class="field"${hint && html` aria-describedby="c-${name}-h"`}><legend>${legend}</legend>${hint && html`<p class="hint above" id="c-${name}-h">${hint}</p>`}<div class="roles">${options.map(([v, l, d]) => html`<label class="role"><input type="checkbox" name="${name}" value="${v}"${values.includes(v) && html` checked`}><span><strong>${l}</strong>${d}</span></label>`)}</div></fieldset>`;

@@ -638,7 +638,7 @@ const snapshot = async () => { const r = await fetch(SITE + '/config.json', { ca
 function latest(config = api('GET', '/config', undefined, { quiet: true, fresh: true })) {
   config.then((c) => {
     const same = JSON.stringify(c.settings) === JSON.stringify(S.config.settings); S.config = c;
-    if (!same && ['login', 'about'].includes(page?.name)) { render({ refresh: true }); return; }      // ຜູ້ດູແລຫາກໍ່ປ່ຽນຂໍ້ມູນຕິດຕໍ່ ຫຼື ຂໍ້ຄວາມ
+    if (!same && ['login', 'about'].includes(page?.name) && !$('[data-show]:checked')) { render({ refresh: true }); return; }      // ຜູ້ດູແລຫາກໍ່ປ່ຽນຂໍ້ມູນຕິດຕໍ່ ຫຼື ຂໍ້ຄວາມ
     if (c.social) for (const k of ['likes', 'comments', 'shares']) { const el = $('#t-' + k); if (el) el.textContent = num(c.social[k]); }
   }, () => {});
   const t = S.token; if (!t || !S.me) return;

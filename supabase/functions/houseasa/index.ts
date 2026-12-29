@@ -20,6 +20,9 @@ const gatewayKey = () => key ??= (async () => {
   if (!r.ok) throw new Error('hs_gateway_edge ' + r.status);
   return await r.json();
 })().catch((e) => { key = null; console.error(String(e)); return ''; });
+let ready = '';
+const warm = () => gatewayKey().then((k) => { ready = k; });
+warm();
 
 Deno.serve(async (req) => {
   const res = await handle(req), o = req.headers.get('origin') ?? '';
@@ -35,7 +38,8 @@ async function handle(req: Request): Promise<Response> {
   if (Number(req.headers.get('content-length') ?? 0) > MAX) return say(413, 'too_large', 'ຂໍ້ມູນ ຫຼື ໄຟລ໌ໃຫຍ່ເກີນໄປ');
   const headers = new Headers();
   for (const h of PASS) { const v = req.headers.get(h); if (v) headers.set(h, v); }
-  const k = await gatewayKey(), ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+  // ຫາກໍ່ເລີ່ມ: ການອ່ານທົ່ວໄປບໍ່ຕ້ອງລໍກະແຈ (ກະແຈໃຊ້ບອກ IP ແທ້ ສຳລັບຈຳກັດການລອງລະຫັດຜ່ານ ແລະ ກວດໃບຢັ້ງຢືນ)
+  const k = ready || (req.method === 'GET' && !path.startsWith('/api/certificates/') ? '' : (await warm(), ready)), ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
   if (k && ip) { headers.set('x-houseasa-gateway', k); headers.set('x-houseasa-ip', ip); }
   const get = req.method === 'GET', stream = path === '/api/events', ctl = new AbortController();
   // function ຟຣີຢູ່ໄດ້ 150 ວິນາທີ: ປິດເອງກ່ອນ ແລ້ວແອັບຈະຕໍ່ຄືນ

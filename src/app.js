@@ -23,7 +23,7 @@ export function createApp(ctx) {
   app.set('trust proxy', cfg.trustProxy);
   app.use(helmet({
     contentSecurityPolicy: { useDefaults: false, directives: {
-      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'", ...ROUTES, ...Object.values(HOSTS).map(([, h]) => 'https://' + h)],
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'", ...ROUTES, ...SITES, ...Object.values(HOSTS).map(([, h]) => 'https://' + h)],
       imgSrc: ["'self'", 'data:', 'blob:', ...ROUTES, 'https://drive.google.com', 'https://*.googleusercontent.com'], mediaSrc: ["'self'", 'blob:', ...ROUTES],
       workerSrc: ["'self'"], manifestSrc: ["'self'"], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"]
     } },
@@ -229,8 +229,13 @@ export function createApp(ctx) {
     const out = { '/': 'index.html', '/admin': 'admin.html', '/manifest.webmanifest': 'manifest.webmanifest' };
     for (const d of ['css', 'js']) for (const f of fs.readdirSync(path.join(PUBLIC, d)).sort()) out[`/${d}/${f}`] = d + '/' + f;
     const files = Object.fromEntries(Object.entries(out).map(([k, f]) => [k, fs.readFileSync(path.join(PUBLIC, f), 'utf8')]));
-    return { hash: crypto.createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16), files };
+    const hash = crypto.createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16);
+    return { hash, files, sw: fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace("'houseasa-dev'", `'houseasa-${hash}'`) };
   })();
+  // ຊື່ບ່ອນເກັບປ່ຽນຕາມໜ້າຈໍ: browser ດາວໂຫຼດຊຸດໃໝ່ທັງໝົດພ້ອມກັນ ສະເພາະເມື່ອມີການປ່ຽນແປງ
+  app.get('/sw.js', (req, res) => res.set('Cache-Control', 'no-cache').type('text/javascript').send(ui.sw));
+  // ການຕັ້ງຄ່າສາທາລະນະ: ເອົາໄປໄວ້ກັບ Firebase Hosting ເພື່ອສະແດງໜ້າເຂົ້າລະບົບໄດ້ກ່ອນເຊີບເວີຕື່ນ
+  app.get('/config.json', h(async () => ({ settings: await content.settings(), vapidKey: push.vapidPublicKey, demo: cfg.demo })));
   app.get('/ui.json', (req, res) => {
     if (req.query.have === ui.hash) return res.status(204).end();
     const headers = Object.fromEntries(['Content-Security-Policy', 'Permissions-Policy', 'Referrer-Policy', 'X-Content-Type-Options'].map((k) => [k, res.getHeader(k)]));

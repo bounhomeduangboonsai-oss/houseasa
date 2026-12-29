@@ -27,8 +27,9 @@ const server = createApp(ctx).listen(cfg.port, (err) => {
   if (err) { console.error('ເປີດພອດ ' + cfg.port + ' ບໍ່ໄດ້: ' + err.message); process.exit(1); }
   ctx.log.info('start', `ເປີດແລ້ວທີ່ http://localhost:${cfg.port} (${cfg.demo ? 'ໂໝດຕົວຢ່າງ' : ctx.databaseName})`);
   if (cfg.onRender && auth) ctx.background((async () => {
-    const { headers } = await (await fetch(`http://localhost:${cfg.port}/ui.json`)).json();
-    const r = await publishSite({ project: cfg.projectId, auth, dir: fileURLToPath(new URL('../public', import.meta.url)), headers });
+    const own = async (p) => { const r = await fetch(`http://localhost:${cfg.port}${p}`); if (!r.ok) throw new Error('hosting ' + p + ' ' + r.status); return r.text(); };
+    const { headers } = JSON.parse(await own('/ui.json')), extra = { '/sw.js': await own('/sw.js'), '/config.json': await own('/config.json') };
+    const r = await publishSite({ project: cfg.projectId, auth, dir: fileURLToPath(new URL('../public', import.meta.url)), headers, extra });
     ctx.log.info('hosting', r.changed ? `ເອົາໜ້າເວັບຂຶ້ນແລ້ວ ${r.files} ໄຟລ໌: https://${cfg.projectId}.firebaseapp.com` : 'ໜ້າເວັບເປັນລຸ້ນຫຼ້າສຸດແລ້ວ');
   })());
   if (cfg.demo) console.log('\n  ອາສາສະໝັກ: volunteer / demo1234\n  ຜູ້ຂໍ:       helper / demo1234\n  ຜູ້ດູແລ:     admin / admin1234  (ທີ່ /admin)\n');

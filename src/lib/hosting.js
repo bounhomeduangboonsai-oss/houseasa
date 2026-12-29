@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 const API = 'https://firebasehosting.googleapis.com/v1beta1/', SCOPE = 'https://www.googleapis.com/auth/firebase';
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
-export async function publishSite({ project, site = project, auth, dir, headers = {}, fetchImpl = fetch }) {
+export async function publishSite({ project, site = project, auth, dir, headers = {}, extra = {}, fetchImpl = fetch }) {
   const call = async (method, url, body, raw) => {
     const res = await fetchImpl(url.startsWith('https:') ? url : API + url, { method, signal: AbortSignal.timeout(60000), body: raw || (body && JSON.stringify(body)),
       headers: { authorization: 'Bearer ' + await auth.token(SCOPE), 'content-type': raw ? 'application/octet-stream' : 'application/json' } });
@@ -16,15 +16,16 @@ export async function publishSite({ project, site = project, auth, dir, headers 
     if (!res.ok) throw Object.assign(new Error(`Hosting ${res.status} ${method} ${url.replace(/^https:.*/, 'upload')}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`), { status: res.status });
     return text && !raw ? JSON.parse(text) : {};
   };
-  const files = {}, data = new Map();
+  const files = {}, data = new Map(), add = (name, body) => { const gz = zlib.gzipSync(body, { level: 9 }), h = sha(gz); files[name] = h; data.set(h, gz); };
   for (const e of (await fs.readdir(dir, { recursive: true, withFileTypes: true })).filter((x) => x.isFile())) {
-    const full = path.join(e.parentPath, e.name), gz = zlib.gzipSync(await fs.readFile(full), { level: 9 }), h = sha(gz);
-    files['/' + path.relative(dir, full).split(path.sep).join('/')] = h; data.set(h, gz);
+    const full = path.join(e.parentPath, e.name); add('/' + path.relative(dir, full).split(path.sep).join('/'), await fs.readFile(full));
   }
+  for (const [name, text] of Object.entries(extra)) add(name, text);      // ໄຟລ໌ທີ່ເຊີບເວີສ້າງເອງ (ແທນອັນໃນໂຟນເດີ)
   const config = {
     headers: [
       { glob: '**', headers: { ...headers, 'X-App': 'houseasa', 'Cache-Control': 'no-cache' } },
-      { glob: '/@(fonts|icons)/**', headers: { 'Cache-Control': 'public, max-age=2592000' } }
+      { glob: '/@(fonts|icons)/**', headers: { 'Cache-Control': 'public, max-age=2592000' } },
+      { glob: '/config.json', headers: { 'Access-Control-Allow-Origin': '*' } }
     ],
     rewrites: [{ glob: '/admin', path: '/admin.html' }, { glob: '**', path: '/index.html' }]
   };

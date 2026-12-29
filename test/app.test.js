@@ -486,10 +486,20 @@ test('Firebase Hosting: ເອົາຂຶ້ນສະເພາະເມື່�
     if (url.includes('/releases?')) live.push(1);
     return j({});
   };
-  const go = () => publishSite({ project: 'p', auth: { token: async () => 't' }, dir, headers: { 'Content-Security-Policy': 'x' }, fetchImpl });
+  const go = (x = 'a') => publishSite({ project: 'p', extra: { '/config.json': x }, auth: { token: async () => 't' }, dir, headers: { 'Content-Security-Policy': 'x' }, fetchImpl });
   assert.equal((await go()).changed, true); assert.equal(uploads, 2); assert.ok(calls.includes('POST v1beta1/projects/p/sites?siteId=p')); assert.equal(config.headers[0].headers['Content-Security-Policy'], 'x');
-  const n = calls.length; assert.equal((await go()).changed, false); assert.equal(calls.length, n + 1);
+  const n = calls.length; assert.equal((await go()).changed, false); assert.equal(calls.length, n + 1); assert.equal((await go('b')).changed, true);
   for (const f of ['index.html', 'style.css', 'wake.js']) assert.equal(await fs.readFile(dir + '/info/' + f, 'utf8'), await fs.readFile(dir + '/../site/' + f, 'utf8'));
+});
+test('ໜ້າຈໍເກັບໄວ້ໃນເຄື່ອງ: ຊື່ບ່ອນເກັບປ່ຽນຕາມລຸ້ນ ແລະ ໄຟລ໌ຄົບ', async () => {
+  const root = base.replace(/\/api$/, ''), sw = await (await fetch(root + '/sw.js')).text(), ui = await (await fetch(root + '/ui.json')).json();
+  assert.ok(sw.includes(`'houseasa-${ui.hash}'`) && !sw.includes('houseasa-dev'));
+  const shell = new Function('return ' + sw.match(/const SHELL = (\[[\s\S]*?\]);/)[1])();
+  for (const u of shell) { const r = await fetch(root + u, { redirect: 'manual' }); assert.equal(r.status, 200, u); assert.equal(r.headers.get('x-app'), 'houseasa', u); }
+  // ທຸກໄຟລ໌ທີ່ app.js ໃຊ້ ຕ້ອງຢູ່ໃນຊຸດ ແລະ ໂຫຼດລ່ວງໜ້າ
+  const need = new Set(), walk = (f) => { if (need.has(f)) return; need.add(f); for (const m of ui.files[f].matchAll(/from '\.\/([\w.]+)'/g)) walk('/js/' + m[1]); }; walk('/js/app.js');
+  for (const f of need) { assert.ok(shell.includes(f), f); assert.ok(ui.files['/'].includes(`modulepreload" href="${f}"`), f); }
+  const c = await (await fetch(root + '/config.json')).json(); assert.ok(c.settings && c.vapidKey); assert.equal(c.stats, undefined);
 });
 test('ກວດເຄືອຂ່າຍ', async () => {
   await ok('POST', '/nettest', { body: { r: { supabase: 120, webapp: 0, bad: 5 }, app: true } });

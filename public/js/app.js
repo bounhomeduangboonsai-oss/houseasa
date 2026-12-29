@@ -3,14 +3,15 @@ import { areaText, provinceName } from './regions.js';
 import { createNoticeViews, noticeCard } from './notices.js';
 import { drawCertificate, longDay } from './certificate.js';
 import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
-import { base, SITE } from './route.js';
+import { base, inbound, SITE } from './route.js';
+import { remember, glimpse, glance, keep, forget } from './seen.js';
 import { HOSTS, testNetwork } from './nettest.js';
 import { enablePush, disablePush, pushState, isNative, iosBrowser } from './push.js';
 
 const root = $('#root');
 const iosGuide = () => iosBrowser() && html`<details class="policy"><summary>ຕິດຕັ້ງໃນ iPhone ຫຼື iPad</summary><p>ຕິດຕັ້ງແລ້ວຈຶ່ງຈະຮັບແຈ້ງເຕືອນໄດ້. ຕ້ອງໃຊ້ iOS 16.4 ຂຶ້ນໄປ.</p><ol><li>ເປີດເວັບນີ້ໃນ Safari</li><li>ກົດປຸ່ມ ແບ່ງປັນ (Share). ຖ້າບໍ່ພົບ ໃຫ້ກົດປຸ່ມ ເພີ່ມເຕີມ (More) ກ່ອນ</li><li>ເລືອກ ເພີ່ມໄປໜ້າຈໍຫຼັກ (Add to Home Screen)</li><li>ຖ້າມີ Open as Web App ໃຫ້ເປີດໄວ້ ແລ້ວກົດ ເພີ່ມ (Add)</li><li>ເປີດ ເຮົາອາສາ ຈາກໜ້າຈໍຫຼັກ ແລ້ວເຂົ້າສູ່ລະບົບ</li><li>ກົດ ເປີດແຈ້ງເຕືອນ ແລ້ວກົດ ອະນຸຍາດ (Allow)</li></ol></details>`;
 const S = { token: store.get('houseasa_token'), me: null, config: null, installer: null };
-const api = createApi({ base: '/api', getToken: () => S.token, onExpired: (e) => { signOut(); toast(e.message, { kind: 'error' }); } });
+const api = remember(createApi({ base: '/api', getToken: () => S.token, onExpired: (e) => { signOut(); toast(e.message, { kind: 'error' }); } }));
 const org = () => S.me?.accountType === 'CSO';
 const volunteer = () => S.me?.userType === 'Volunteer';
 
@@ -140,8 +141,8 @@ const views = {
     if (org()) { const [v, s] = await Promise.all([N.orgHome(), socialNow()]); return { ...v, body: html`${v.body}${s && appSocial(s)}` }; }
     const vol = volunteer();
     if (vol && !S.me.canHelp) S.me = await api('GET', '/me');
-    const [notices, active, due, posts, pending] = await Promise.all([api('GET', '/notices'), api('GET', '/requests/active'), api('GET', '/requests/to-rate'), api('GET', '/posts'), vol && S.me.canHelp ? api('GET', '/requests/pending') : []]);
-    const soc = await socialNow(), push = await pushState().catch(() => 'unsupported'), close = pending.filter((r) => r.near), nots = [...notices].sort((a, b) => b.near - a.near);
+    const [notices, active, due, posts, pending, soc, push] = await Promise.all([api('GET', '/notices'), api('GET', '/requests/active'), api('GET', '/requests/to-rate'), api('GET', '/posts'), vol && S.me.canHelp ? api('GET', '/requests/pending') : [], socialNow(), pushState().catch(() => 'unsupported')]);
+    const close = pending.filter((r) => r.near), nots = [...notices].sort((a, b) => b.near - a.near);
     const act = html`<section aria-labelledby="h-act"><h2 id="h-act">${vol ? 'ວຽກທີ່ທ່ານຮັບໄວ້' : 'ຄຳຂໍຂອງທ່ານ'}</h2><ul class="list">${active.slice(0, 5).map((r) => card(r, vol ? 'volunteer' : 'requester'))}</ul></section>`;
     return { title: 'ໜ້າຫຼັກ', live: ['requests', 'mine', 'posts', 'notices'], body: html`
       <header class="hero"><h1 tabindex="-1">ສະບາຍດີ, ${S.me.fullName}</h1><p>${S.config.settings.TaglineText}</p></header>
@@ -303,7 +304,8 @@ const views = {
       <p class="form-error" role="alert"></p><button class="btn danger big">ລຶບບັນຊີຖາວອນ</button></form>` };
   },
   async about() {
-    const a = await api('GET', '/about'), s = S.config.settings, n = S.config.stats;
+    const a = await api('GET', '/about'); if (!S.config.stats) S.config = await api('GET', '/config');
+    const s = S.config.settings, n = S.config.stats;
     return { title: 'ກ່ຽວກັບໂຄງການ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ກ່ຽວກັບໂຄງການ</h1><p class="lead">${s.WelcomeMessage}</p>
       <p>ຕອນນີ້ມີອາສາສະໝັກ ${n.volunteers} ຄົນ ແລະ ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ ${n.helpers} ຄົນ. ຊ່ວຍເຫຼືອສຳເລັດແລ້ວ ${n.helped} ຄັ້ງ.</p>
       ${a.topics.map((t) => html`<h2>${t.title}</h2><p class="pre">${linkify(t.content)}</p>`)}${publicTotals()}${projectInfo()}${contacts(a.contacts)}<h2>ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ</h2><p class="pre">${s.PrivacyPolicy}</p>
@@ -311,7 +313,10 @@ const views = {
   }
 };
 const contacts = (list) => list.map((c) => html`<h2>${c.title}</h2><ul class="menu">${c.items.map((i) => html`<li><div class="menu-row"><span>${i.text || i.phone || i.url}${i.text && i.phone && html`<span class="soft">${i.phone}</span>`}</span>${i.phone && html`<a class="btn small" href="tel:${i.phone.replace(/[^\d+]/g, '')}">${icon('phone')}ໂທ<span class="sr"> ${i.phone}</span></a>`}${i.url && html`<a class="btn small" href="${i.url}" target="_blank" rel="noopener noreferrer">${icon('link')}ເປີດ</a>`}</div></li>`)}</ul>`);
-async function showContacts(el) { const a = await api('GET', '/about', undefined, { quiet: true }).catch(() => null); if (a && el?.isConnected) el.innerHTML = html`${contacts(a.contacts)}`; }
+async function showContacts(el) {
+  const fill = (a) => { const t = a && String(html`${contacts(a.contacts)}`); if (t && el?.isConnected && el.dataset.t !== t) { el.dataset.t = t; el.innerHTML = t; } };
+  fill(glance('/about')); fill(await api('GET', '/about', undefined, { quiet: true, fresh: true }).catch(() => null));
+}
 const commentList = (list) => (list.length ? html`<ul class="comments">${list.map((c) => html`<li>${avatar(c.photoUrl)}<div><p><strong>${c.name}</strong> <span class="soft">${ago(c.createdAt)}</span></p><p class="pre">${c.text}</p>${c.mine && html`<button type="button" class="textbtn red" data-do="del-comment" data-id="${c.id}">ລຶບ</button>`}</div></li>`)}</ul>` : html`<p class="quietbox">ຍັງບໍ່ມີຄຳຄິດເຫັນ. ຂຽນເປັນຄົນທຳອິດໄດ້ເລີຍ.</p>`);
 
 // ---------- ນຳທາງ ----------
@@ -335,6 +340,28 @@ function paintNav(name) {
 }
 const problem = (e) => ({ title: 'ເປີດໜ້ານີ້ບໍ່ໄດ້', body: html`<h1 tabindex="-1" class="sr">ເປີດໜ້ານີ້ບໍ່ໄດ້</h1>${empty('info', e.message, '', e.status === 403 || e.status === 404 ? html`<a class="btn" href="#/">ໄປໜ້າຫຼັກ</a>` : html`<button type="button" class="btn" data-do="retry">ລອງໃໝ່</button>`)}` });
 
+/** ໜ້າທີ່ສະແດງຈາກຂໍ້ມູນຫຼ້າສຸດໃນເຄື່ອງກ່ອນ ແລ້ວຄ່ອຍປ່ຽນເມື່ອຂໍ້ມູນໃໝ່ມາຮອດ */
+const QUICK = new Set(['home', 'requests', 'notices', 'news', 'me', 'about']);
+/** ປ່ຽນສະເພາະສ່ວນທີ່ຕ່າງກັນ ເພື່ອບໍ່ໃຫ້ screen reader ເສຍຕຳແໜ່ງທີ່ກຳລັງອ່ານ */
+function swap(old, now) {
+  const a = [...old.childNodes], b = [...now.childNodes]; let i = 0, j = 0;
+  while (i < a.length && i < b.length && a[i].isEqualNode(b[i])) i++;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j].isEqualNode(b[b.length - 1 - j])) j++;
+  const tail = a[a.length - j] || null;
+  a.slice(i, a.length - j).forEach((n) => n.remove()); b.slice(i, b.length - j).forEach((n) => old.insertBefore(n, tail));
+}
+function paint(v, name, arg, refresh) {
+  const main = $('#main'), at = main.contains(document.activeElement) ? document.activeElement : null, focusId = at?.id;
+  page = { ...v, name, arg };
+  const box = document.createElement('div'); box.innerHTML = html`<div class="view v-${name}${v.wide ? ' wide' : ''}">${v.body}</div>`;
+  const now = box.firstElementChild, old = main.firstElementChild;
+  if (refresh && old?.className === now.className) swap(old, now); else main.replaceChildren(now);
+  document.title = v.title + (S.me ? ' | ເຮົາອາສາ' : ' | ເຮົາອາສາ House Asa');
+  paintNav(name);
+  if (!refresh) { scrollTo(0, 0); $('h1', main)?.focus({ preventScroll: true }); }
+  else if (at && !at.isConnected) (focusId ? document.getElementById(focusId) : at.tagName === 'H1' && $('h1', main))?.focus({ preventScroll: true });
+  v.after?.();
+}
 /** refresh = ໂຫຼດຂໍ້ມູນໜ້າເກົ່າຄືນ ໂດຍບໍ່ເລື່ອນຈໍ ແລະ ບໍ່ຍ້າຍ focus */
 const N = createNoticeViews({ S, api, go: (h) => go(h), back, render: (o) => render(o), REASONS });
 Object.assign(views, N.views); guest.notices = N.views.notices; guest.notice = N.views.notice;
@@ -344,19 +371,16 @@ async function render({ refresh = false } = {}) {
   const set = S.me ? views : guest;
   if (!Object.hasOwn(set, name)) { if (!S.me) { if (name !== 'home') S.next = location.hash; name = 'login'; } else name = 'home'; }
   shell();
+  const first = !refresh && QUICK.has(name) && await glimpse(() => set[name](arg));
+  if (my !== seq) return;
+  if (first) { paint(first, name, arg); refresh = true; }
   const main = $('#main'), wait = refresh ? 0 : setTimeout(() => { if (my === seq) { main.innerHTML = html`<p class="loading" role="status">ກຳລັງໂຫຼດ…</p>`; } }, 250);
   let v;
-  try { v = await set[name](arg); } catch (e) { if (refresh || e.status === 401) { clearTimeout(wait); return; } if (!e.status && e.name !== 'ApiError' && e.code === undefined) console.error(e); v = problem(e); }
+  try { v = await set[name](arg); } catch (e) {
+    if (refresh || e.status === 401) { clearTimeout(wait); if (first && my === seq && e.status !== 401) { S.late = true; toast('ຍັງຕໍ່ເຊີບເວີບໍ່ໄດ້. ກຳລັງສະແດງຂໍ້ມູນຫຼ້າສຸດທີ່ມີ.', { kind: 'error' }); } return; } if (!e.status && e.name !== 'ApiError' && e.code === undefined) console.error(e); v = problem(e); }
   clearTimeout(wait);
   if (my !== seq || !v) return;
-  const focusId = refresh && main.contains(document.activeElement) ? document.activeElement.id : '';
-  page = { ...v, name, arg };
-  main.innerHTML = html`<div class="view v-${name}${v.wide ? ' wide' : ''}">${v.body}</div>`;
-  document.title = v.title + (S.me ? ' | ເຮົາອາສາ' : ' | ເຮົາອາສາ House Asa');
-  paintNav(name);
-  if (refresh) { if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true }); }
-  else { scrollTo(0, 0); $('h1', main)?.focus({ preventScroll: true }); }
-  v.after?.();
+  paint(v, name, arg, refresh);
 }
 addEventListener('hashchange', () => { resetVoice(); render(); });
 let soon = 0;
@@ -364,12 +388,12 @@ const refreshSoon = (spread = 0) => { clearTimeout(soon); soon = setTimeout(() =
 
 // ---------- ເຂົ້າ / ອອກ ----------
 async function signIn(res) {
-  S.token = res.token; S.me = res.user; store.set('houseasa_token', res.token);
+  S.token = res.token; S.me = res.user; store.set('houseasa_token', res.token); forget(); keep('/me', res.user);
   connect(); enablePush(api, S.config.vapidKey, false).catch(() => {});
   const next = S.next || '#/'; S.next = ''; go(next);
 }
 function signOut() {
-  S.token = ''; S.me = null; page = null; store.set('houseasa_token', ''); stream?.abort(); stream = null;
+  S.token = ''; S.me = null; page = null; store.set('houseasa_token', ''); forget(); stream?.abort(); stream = null;
   if (location.hash && !/^#\/(login|register)?$/.test(location.hash)) location.hash = '#/login'; else render();
 }
 
@@ -388,7 +412,7 @@ async function connect() {
         buf += value; const parts = buf.split('\n\n'); buf = parts.pop();
         for (const p of parts) if (p.startsWith('data: ')) {
           const e = JSON.parse(p.slice(6));
-          if (e.type === 'hello' && !first && e.n !== seen) refreshSoon();             // ມີການປ່ຽນແປງລະຫວ່າງຂາດການເຊື່ອມຕໍ່
+          if (e.type === 'hello' && (S.late || (!first && e.n !== seen))) { S.late = false; refreshSoon(); }             // ມີການປ່ຽນແປງລະຫວ່າງຂາດການເຊື່ອມຕໍ່
           first = false; seen = e.n; onEvent(e);
         }
       }
@@ -397,6 +421,7 @@ async function connect() {
   }
 }
 function onEvent(e) {
+  if (e.type !== 'hello') forget(...({ posts: ['/posts', '/social'], comments: ['/posts', '/social'], notices: ['/notices', '/me/notices'] }[e.type] || ['/requests', '/notices']));
   if (e.type === 'message') { if (String(page?.chat) === String(e.id)) reloadChat(); else if (page?.live?.includes('mine')) refreshSoon(); return; }
   if (e.type === 'notice' && e.chat && String(page?.chat) === String(e.chat) && !document.hidden) return;      // ກຳລັງເປີດໜ້າຂໍ້ຄວາມນີ້ຢູ່
   if (e.type === 'notice') { toast(e.body, { kind: 'news', title: e.title, path: e.path }); if (e.sound) chime(); return; }
@@ -577,15 +602,34 @@ function retry() {
   addEventListener('online', on, { once: true });
   const t = setInterval(() => { if (n !== retrying || !$('#again')) clearInterval(t); else if (!document.hidden) on(); }, 10000);
 }
+const start = () => { if (S.me) { connect(); enablePush(api, S.config.vapidKey, false).catch(() => {}); } render(); };
+/** ການຕັ້ງຄ່າທີ່ເກັບໄວ້ກັບໜ້າເວັບ: ສະແດງໜ້າເຂົ້າລະບົບໄດ້ ລະຫວ່າງເຊີບເວີຕື່ນ */
+const snapshot = async () => { const r = await fetch(SITE + '/config.json', { cache: 'no-cache', signal: AbortSignal.timeout(8000) }), c = JSON.parse(inbound(await r.text())); if (!r.ok || !c.settings) throw new Error('snapshot'); return c; };
+/** ເປີດຈາກຂໍ້ມູນເກົ່າແລ້ວ: ເອົາການຕັ້ງຄ່າ ແລະ ໂປຣໄຟລ໌ຫຼ້າສຸດມາແທນ */
+function latest(config = api('GET', '/config', undefined, { quiet: true, fresh: true })) {
+  config.then((c) => { S.config = c; if (c.social) for (const k of ['likes', 'comments', 'shares']) { const el = $('#t-' + k); if (el) el.textContent = num(c.social[k]); } }, () => {});
+  const t = S.token; if (!t || !S.me) return;
+  api('GET', '/me', undefined, { quiet: true, fresh: true }).then((m) => { if (S.token !== t) return; const same = JSON.stringify(m) === JSON.stringify(S.me); S.me = m; if (!same && page?.name === 'home') refreshSoon(); }, () => {});
+}
 async function boot() {
+  const old = glance('/config'), me = S.token && glance('/me');
+  if (old && (me || !S.token)) { S.config = old; S.me = me || null; start(); latest(); return; }
   try {
-    [S.config, S.me] = await Promise.all([api('GET', '/config'), S.token ? api('GET', '/me').catch((e) => { if (e.status === 401) return null; throw e; }) : null]);
+    const real = api('GET', '/config'); let live = false; real.then(() => { live = true; }, () => {});
+    if (!S.token) { S.config = await Promise.any([real, snapshot()]).catch(() => real); if (!live) latest(real); }
+    else [S.config, S.me] = await Promise.all([real, api('GET', '/me').catch((e) => { if (e.status === 401) return null; throw e; })]);
   } catch (e) { root.innerHTML = html`<main class="boot">${empty('info', e.message, '', html`<button type="button" class="btn" id="again">ລອງໃໝ່</button>`)}</main>`; $('#again').onclick = boot; retry(); return; }
-  if (S.me) { connect(); enablePush(api, S.config.vapidKey, false).catch(() => {}); }
-  render();
+  start();
 }
 if ('serviceWorker' in navigator && !isNative()) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // ໜ້າຈໍລຸ້ນໃໝ່ມາຮອດແລ້ວ: ໂຫຼດຄືນຕອນຜູ້ໃຊ້ກັບເຂົ້າມາ ບໍ່ແມ່ນລະຫວ່າງກຳລັງອ່ານ ຫຼື ພິມ
+  let newer = false, checked = Date.now(); const had = !!navigator.serviceWorker.controller, reg = navigator.serviceWorker.register('/sw.js').catch(() => null);
+  navigator.serviceWorker.addEventListener('controllerchange', () => { newer = had; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (newer && QUICK.has(page?.name) && !$('dialog[open]')) location.reload();
+    else if (Date.now() - checked > 3600000) { checked = Date.now(); reg.then((r) => r?.update()).catch(() => {}); }
+  });
   navigator.serviceWorker.addEventListener('message', (e) => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('#/')) go(e.data.go); });
 }
 boot();

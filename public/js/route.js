@@ -4,8 +4,11 @@ const GATEWAY = 'https://bdoednaisgwysmkzxpvi.supabase.co/functions/v1/houseasa'
 const app = () => { try { return window.HouseAsaNative?.gateway?.() === true; } catch { return false; } };
 const local = /^(localhost|127\.|\[)/.test(location.hostname);
 const here = location.hostname === HOST;
-/** ທີ່ຢູ່ສາທາລະນະ (Firebase Hosting) ທີ່ເປີດໄດ້ທຸກເຄືອຂ່າຍ: ໃຊ້ໃນລິ້ງທີ່ແຊ */
-export const SITE = local ? location.origin : 'https://house-asa.web.app';
+/** ທີ່ຢູ່ສາທາລະນະ (Firebase Hosting) ໃຊ້ໃນລິ້ງທີ່ແຊ. ລາວໂທລະຄົມເປີດ firebaseapp.com ໄດ້ ແຕ່ web.app ບໍ່ໄດ້ (ກວດ 29 ທັນວາ 2026, #/nettest) */
+export const SITE = local ? location.origin : 'https://house-asa.firebaseapp.com';
+// ຜູ້ທີ່ເຂົ້າທາງຊື່ເກົ່າ ໄປທີ່ຢູ່ດຽວກັນ ເພື່ອບໍ່ໃຫ້ຕິດຕັ້ງ ຫຼື ບັນທຶກຊື່ທີ່ເປີດໃນເນັດມືຖືບໍ່ໄດ້
+if (location.hostname === 'house-asa.web.app' && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone)
+  fetch(SITE + '/robots.txt', { mode: 'no-cors', cache: 'no-store' }).then(() => location.replace(SITE + location.pathname + location.search + location.hash), () => {});
 /** '' = ທາງກົງ. ໜ້າທີ່ເປີດຈາກເຊີບເວີເອງໃຊ້ທາງກົງກ່ອນ, ນອກນັ້ນໃຊ້ທາງ Supabase ກ່ອນ */
 const routes = local ? [''] : here ? (app() ? [GATEWAY, ''] : ['', GATEWAY]) : [GATEWAY, DIRECT];
 let at = 0; try { if (!app() && localStorage.getItem(KEY) === GATEWAY) at = Math.max(0, routes.indexOf(GATEWAY)); } catch { /* ໂໝດສ່ວນຕົວ */ }
@@ -14,7 +17,7 @@ const send = (i, path, init) => fetch(routes[i] + path, init);
 const up = (i) => send(i, '/healthz', { cache: 'no-store', signal: AbortSignal.timeout(80000) }).then((r) => r.ok, () => false);
 
 export const base = () => routes[at];
-// ຮູບ ແລະ ສຽງ (/files/…) ບໍ່ໄດ້ຢູ່ໃນ web.app: ໃສ່ທີ່ຢູ່ເຕັມຕອນຮັບ ແລະ ຕັດອອກຕອນສົ່ງຄືນ
+// ຮູບ ແລະ ສຽງ (/files/…) ບໍ່ໄດ້ຢູ່ໃນ Firebase Hosting: ໃສ່ທີ່ຢູ່ເຕັມຕອນຮັບ ແລະ ຕັດອອກຕອນສົ່ງຄືນ
 export const inbound = (t) => (local || here ? t : t.replaceAll('"/files/', `"${routes[at]}/files/`));
 export const outbound = (t) => (local || here ? t : routes.reduce((s, r) => s.replaceAll(`"${r}/files/`, '"/files/'), t));
 /** fetch ທີ່ປ່ຽນເສັ້ນທາງເອງເມື່ອທາງປັດຈຸບັນຂາດ */

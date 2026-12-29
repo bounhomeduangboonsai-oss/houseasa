@@ -29,7 +29,7 @@ const server = createApp(ctx).listen(cfg.port, (err) => {
   if (cfg.onRender && auth) ctx.background((async () => {
     const { headers } = await (await fetch(`http://localhost:${cfg.port}/ui.json`)).json();
     const r = await publishSite({ project: cfg.projectId, auth, dir: fileURLToPath(new URL('../public', import.meta.url)), headers });
-    ctx.log.info('hosting', r.changed ? `ເອົາໜ້າເວັບຂຶ້ນແລ້ວ ${r.files} ໄຟລ໌: https://${cfg.projectId}.web.app` : 'ໜ້າເວັບເປັນລຸ້ນຫຼ້າສຸດແລ້ວ');
+    ctx.log.info('hosting', r.changed ? `ເອົາໜ້າເວັບຂຶ້ນແລ້ວ ${r.files} ໄຟລ໌: https://${cfg.projectId}.firebaseapp.com` : 'ໜ້າເວັບເປັນລຸ້ນຫຼ້າສຸດແລ້ວ');
   })());
   if (cfg.demo) console.log('\n  ອາສາສະໝັກ: volunteer / demo1234\n  ຜູ້ຂໍ:       helper / demo1234\n  ຜູ້ດູແລ:     admin / admin1234  (ທີ່ /admin)\n');
 });

@@ -22,7 +22,7 @@ npm test
 
 ## ທີ່ຢູ່ເວັບ
 
-- `https://house-asa.web.app`: ທີ່ຢູ່ສາທາລະນະ (Firebase Hosting). ເຊີບເວີເອົາ `public/` ຂຶ້ນເອງຕອນເປີດ ຖ້າໜ້າຈໍປ່ຽນ (`src/lib/hosting.js`).
-- `https://house-asa.web.app/info/`: ໜ້າແນະນຳ. `site/` ເປັນສຳເນົາດຽວກັນທີ່ house-asa.onrender.com.
+- `https://house-asa.firebaseapp.com`: ທີ່ຢູ່ສາທາລະນະ (Firebase Hosting). ເຊີບເວີເອົາ `public/` ຂຶ້ນເອງຕອນເປີດ ຖ້າໜ້າຈໍປ່ຽນ (`src/lib/hosting.js`).
+- `https://house-asa.firebaseapp.com/info/`: ໜ້າແນະນຳ. `site/` ເປັນສຳເນົາດຽວກັນທີ່ house-asa.onrender.com.
 - `https://houseasa.onrender.com`: ເຊີບເວີ. ແອັບ Android ໃຊ້ຊື່ນີ້ພາຍໃນ ແຕ່ຮັບສົ່ງຂໍ້ມູນທາງ Supabase.
 

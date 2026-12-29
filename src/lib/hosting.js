@@ -1,4 +1,4 @@
-// ເອົາໜ້າຈໍຂຶ້ນ Firebase Hosting (https://<project>.web.app): ບໍ່ຫຼັບ ແລະ ເປີດໄດ້ໃນເຄືອຂ່າຍທີ່ເຂົ້າ onrender.com ບໍ່ໄດ້.
+// ເອົາໜ້າຈໍຂຶ້ນ Firebase Hosting (https://<project>.firebaseapp.com ແລະ .web.app): ບໍ່ຫຼັບ ແລະ ເປີດໄດ້ໃນເຄືອຂ່າຍທີ່ເຂົ້າ onrender.com ບໍ່ໄດ້.
 // ເຮັດເອງຕອນເຊີບເວີເປີດ ສະເພາະເມື່ອໜ້າຈໍປ່ຽນ. ຂໍ້ມູນຍັງມາຈາກເຊີບເວີ (public/js/route.js).
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';

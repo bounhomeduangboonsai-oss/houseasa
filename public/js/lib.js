@@ -54,13 +54,13 @@ const slow = (on) => {
 };
 export function createApi({ base, getToken, onExpired }) {
   return async function api(method, path, body, { quiet } = {}) {
-    const token = getToken(), raw = body instanceof Blob; let shown = false, res;
+    const token = getToken(), raw = body instanceof Blob, sent = raw || body === undefined ? undefined : outbound(JSON.stringify(body)); let shown = false, res;
     const t = quiet ? 0 : setTimeout(() => { shown = true; slow(true); }, 5000);
     try {
       res = await reach(base + path, {
-        method, signal: AbortSignal.timeout(90000),
+        method, signal: AbortSignal.timeout(sent?.length > 500000 ? 140000 : 90000),      // ຮູບຫຼາຍໃບໃນເນັດຊ້າ
         headers: { ...(token && { authorization: 'Bearer ' + token }), ...(body !== undefined && { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }) },
-        body: body === undefined ? undefined : raw ? body : outbound(JSON.stringify(body))
+        body: raw ? body : sent
       });
     } catch { throw new ApiError(0, 'offline', navigator.onLine === false ? 'ບໍ່ມີອິນເຕີເນັດ ກະລຸນາກວດການເຊື່ອມຕໍ່ ແລ້ວລອງໃໝ່' : 'ຕິດຕໍ່ເຊີບເວີບໍ່ໄດ້ ກະລຸນາລອງໃໝ່'); }
     finally { clearTimeout(t); if (shown) slow(false); }
@@ -133,8 +133,6 @@ export const choice = (name, legend, options, value, required = true) => html`<f
 export const checks = (name, legend, options, values = [], hint = '') => html`<fieldset class="field"${hint && html` aria-describedby="c-${name}-h"`}><legend>${legend}</legend>${hint && html`<p class="hint above" id="c-${name}-h">${hint}</p>`}<div class="roles">${options.map(([v, l, d]) => html`<label class="role"><input type="checkbox" name="${name}" value="${v}"${values.includes(v) && html` checked`}><span><strong>${l}</strong>${d}</span></label>`)}</div></fieldset>`;
 export const MODES = [['Online', 'ອອນລາຍ', 'ຊ່ວຍຜ່ານໂທລະສັບ, ວິດີໂອ ຫຼື ຂໍ້ຄວາມ'], ['Offline', 'ອັອບລາຍ', 'ພົບກັນ ຫຼື ໄປຊ່ວຍເຖິງບ່ອນ']];
 export const modeText = (list) => MODES.filter(([v]) => list?.includes(v)).map(([, l]) => l).join(' ແລະ ');
-export const CSO_DOC = 'ໃບອະນຸຍາດອົງກອນ';
-export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ'];
 export const ACCOUNTS = [['Person', 'ລົງໃນນາມສ່ວນຕົວ'], ['CSO', 'ອົງກອນ ຫຼື ສະມາຄົມ (CSO)']];
 export const orgTag = (p) => p?.org && html`<span class="org">${icon('users')}ໃນນາມ ${p.org}</span>`;
 export const DOC_STATUS = { Pending: 'ກຳລັງກວດ', Verified: 'ຢືນຢັນແລ້ວ', Rejected: 'ບໍ່ຜ່ານ ກະລຸນາສົ່ງໃໝ່', '': 'ຍັງບໍ່ໄດ້ສົ່ງ' };

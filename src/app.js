@@ -72,7 +72,7 @@ export function createApp(ctx) {
   const upload = express.raw({ type: () => true, limit: MAX_DOC + 1024 });
   const json = express.json({ limit: '64kb' });
   const voiceJson = express.json({ limit: '3mb' });                 // ສຽງສູງສຸດ 2 ນາທີ
-  api.use((req, res, next) => (/\/(uploads|document|register|files)$/.test(req.path) ? next() : (req.method === 'POST' && req.get('authorization') && /^\/requests(\/\d+\/messages)?$/.test(req.path) ? voiceJson : json)(req, res, next)));
+  api.use((req, res, next) => (/\/(uploads|documents?|register|files)$/.test(req.path) ? next() : (req.method === 'POST' && req.get('authorization') && /^\/requests(\/\d+\/messages)?$/.test(req.path) ? voiceJson : json)(req, res, next)));
   const media = (fn) => async (req, res) => { const f = await fn(req); res.type(f.mime).send(f.data); };
 
   // ---------- ບໍ່ຕ້ອງເຂົ້າສູ່ລະບົບ ----------
@@ -137,7 +137,7 @@ export function createApp(ctx) {
   adm.get('/members', h((req) => admin.members(req.query)));
   adm.patch('/members/:id', h((req) => admin.editMember(id(req), req.body)));
   adm.post('/members/:id/password', h((req) => admin.resetPassword(id(req))));
-  adm.get('/members/:id/document', async (req, res) => { const f = await admin.document(id(req)); res.type(f.mime).send(f.data); });
+  adm.get('/members/:id/document', async (req, res) => { const f = await admin.document(id(req), Math.min(9, Math.max(0, Math.trunc(Number(req.query.n)) || 0))); res.type(f.mime).send(f.data); });
   adm.post('/members/:id/verify', h((req) => admin.verify(id(req), req.body)));
   adm.delete('/members/:id', h((req) => admin.removeMember(id(req))));
   adm.get('/requests', h((req) => admin.allRequests(req.query)));
@@ -178,7 +178,8 @@ export function createApp(ctx) {
   u.post('/me/delete', h((req) => users.deleteMe(req.me, req.body)));
   u.post('/me/uploads', (req, res, next) => { const k = 'up:' + req.me.ID; if (limiter.hit(k, 3600000) > 20) throw tooMany(); next(); }, upload,
     h(async (req) => ({ url: await files.save(req.body, 'image', 'u' + req.me.ID) })));
-  u.post('/me/document', (req, res, next) => { if (limiter.hit('doc:' + req.me.ID, 3600000) > 10) throw tooMany(); next(); }, upload, h((req) => users.submitDocument(req.me, req.query.type, req.body)));
+  u.post('/me/document', (req, res, next) => { if (limiter.hit('doc:' + req.me.ID, 3600000) > 10) throw tooMany(); next(); }, upload, h((req) => users.submitDocument(req.me, req.query.type, [req.body])));
+  u.post('/me/documents', (req, res, next) => { if (limiter.hit('doc:' + req.me.ID, 3600000) > 10) throw tooMany(); next(); }, big, h((req) => users.submitDocument(req.me, req.body?.documentType, req.body?.documents)));
   u.post('/push', h((req) => push.register(req.me, req.body)));
   u.post('/push/remove', h((req) => push.unregister(req.me, req.body)));
   u.get('/events', (req, res) => events.add(req.me, res));

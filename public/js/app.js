@@ -1,4 +1,5 @@
-import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_TYPES, DOC_STATUS, verifiedTag, toBase64, hoursField, ACCOUNTS, CSO_DOC, orgTag, areaFields } from './lib.js';
+import { html, icon, $, $$, linkify, ago, dayText, laoToday, createApi, store, toast, fail, ask, busy, submit, badge, avatar, stars, field, choice, GENDERS, empty, shrinkImage, checks, MODES, modeText, DOC_STATUS, verifiedTag, toBase64, hoursField, ACCOUNTS, orgTag, areaFields } from './lib.js';
+import { CSO_DOC, ID_CARD, ID_KINDS, SHOTS, DOC_CHOICES, MAX_SHOTS, docType, docChoice } from './docs.js';
 import { areaText, provinceName } from './regions.js';
 import { createNoticeViews, noticeCard } from './notices.js';
 import { drawCertificate, longDay } from './certificate.js';
@@ -61,10 +62,37 @@ function accountNeeds() {
   const f = $('form[data-form=register]'); if (!f) return; const cso = f.elements.accountType.value === 'CSO';
   for (const el of $$('.if-person, .if-org', f)) { const on = el.classList.contains('if-org') === cso; el.hidden = !on; $$('input', el).forEach((x) => { x.disabled = !on; }); }
   $('label[for=f-fullName]', f).textContent = cso ? 'ຊື່ ແລະ ນາມສະກຸນ ຜູ້ຕາງໜ້າ' : 'ຊື່ ແລະ ນາມສະກຸນ';
-  $('label[for=f-document]', f).firstChild.textContent = cso ? 'ຮູບໃບອະນຸຍາດອົງກອນ' : 'ຮູບເອກະສານອ້າງອີງ';
+  docNeeds();
 }
-const docFields = (required, cur = '', cso = false) => html`${!cso && html`<div class="if-person">${choice('documentType', 'ປະເພດເອກະສານອ້າງອີງ', DOC_TYPES.map((t) => [t, t]), cur, required)}</div>`}
-  ${field('document', cso ? 'ຮູບໃບອະນຸຍາດອົງກອນ' : 'ຮູບເອກະສານອ້າງອີງ', { type: 'file', accept: 'image/*', required, hint: 'ຖ່າຍໃຫ້ເຫັນທັງໃບ ແລະ ອ່ານຊື່ໄດ້. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນຮູບນີ້ ເພື່ອຢືນຢັນຕົວຕົນ, ສະມາຊິກຄົນອື່ນບໍ່ເຫັນ.' })}`;
+const docFields = (required, cur = '', cso = false) => { const [type, kind] = docChoice(cur); return html`${!cso && html`<div class="if-person stack">${choice('documentType', 'ປະເພດເອກະສານອ້າງອີງ', DOC_CHOICES.map((t) => [t, t]), type, required)}
+    <div id="id-kind" hidden>${choice('idKind', 'ບັດປະຈຳຕົວຂອງທ່ານແມ່ນອັນໃດ', ID_KINDS, kind, required)}</div></div>`}
+  <div class="shots stack" data-required="${required ? '1' : ''}" data-cso="${cso ? '1' : ''}"><p class="hint" id="doc-say" role="status"></p>
+    ${Array.from({ length: MAX_SHOTS }, (_, i) => field('shot' + i, 'ຮູບ', { type: 'file', accept: 'image/*', required: false, disabled: true, 'aria-describedby': i ? undefined : 'doc-h' }))}
+    <p class="hint" id="doc-h">ຖ່າຍໃຫ້ເຫັນທັງໃບ ແລະ ອ່ານຊື່ໄດ້. ມີແຕ່ຜູ້ດູແລໂຄງການທີ່ເຫັນຮູບນີ້ ເພື່ອຢືນຢັນຕົວຕົນ, ສະມາຊິກຄົນອື່ນບໍ່ເຫັນ.</p></div>`; };
+const docOf = (f) => ($('.shots', f).dataset.cso || f.elements.accountType?.value === 'CSO' ? CSO_DOC : docType(f.elements.documentType.value, f.elements.idKind.value));
+/** ສະແດງຊ່ອງຮູບຕາມຊະນິດເອກະສານ: ບັດໃໝ່ ແລະ ປຶ້ມຜ່ານແດນ 2 ຮູບ, ສຳມະໂນຄົວ 3 ຮູບ, ນອກນັ້ນ 1 ຮູບ */
+function docNeeds() {
+  const f = $('form[data-form=register], form[data-form=document]'), box = f && $('.shots', f); if (!box) return;
+  const cso = docOf(f) === CSO_DOC, idc = !cso && f.elements.documentType.value === ID_CARD, kind = $('#id-kind', f);
+  if (kind) { kind.hidden = !idc; $$('input', kind).forEach((x) => { x.disabled = !idc; }); }
+  const type = docOf(f), shots = SHOTS[type] || [], had = $$('input[type=file]', box).some((x) => x.files.length) && box.dataset.type !== type;
+  $$('.field', box).forEach((el, i) => {
+    const x = $('input', el), on = i < shots.length; el.hidden = !on; x.disabled = !on; x.required = on && !!box.dataset.required;
+    if (on) $('label', el).textContent = shots[i];
+    if (box.dataset.type !== type) { x.value = ''; $('.preview', el)?.remove(); }      // ຮູບຂອງເອກະສານຊະນິດອື່ນ ໃຊ້ບໍ່ໄດ້
+  });
+  box.dataset.type = type; $('#doc-h', f).hidden = !shots.length;
+  $('#doc-say', f).textContent = cso ? '' : shots.length ? `${type}: ຖ່າຍ ${shots.length} ຮູບ.${had ? ' ຮູບເກົ່າຖືກເອົາອອກແລ້ວ.' : ''}` : idc ? 'ເລືອກວ່າເປັນບັດອັນເກົ່າ ຫຼື ອັນໃໝ່ ແລ້ວຊ່ອງຮູບຈະຂຶ້ນ.' : 'ເລືອກປະເພດເອກະສານກ່ອນ ແລ້ວຊ່ອງຮູບຈະຂຶ້ນ.';
+}
+/** ຮູບເອກະສານທັງໝົດ (base64) ຫຼື null ຖ້າບໍ່ໄດ້ໃສ່ ແລະ ບໍ່ບັງຄັບ */
+async function docShots(f) {
+  const type = docOf(f), box = $('.shots', f), need = (SHOTS[type] || []).map((l, i) => [l, f.elements['shot' + i]]);
+  if (!need.some(([, x]) => x.files.length) && !box.dataset.required) return null;
+  if (!type) { (f.elements.documentType.value ? f.elements.idKind[0] : f.elements.documentType[0]).focus(); throw new Error('ກະລຸນາເລືອກປະເພດເອກະສານໃຫ້ຄົບ'); }
+  const miss = need.find(([, x]) => !x.files.length); if (miss) { miss[1].focus(); throw new Error('ຍັງຂາດ ' + miss[0]); }
+  const images = []; for (const [l, x] of need) { const b = await toBase64(await shrinkImage(x.files[0], 1600)); if (images.includes(b)) { x.focus(); throw new Error(l + ' ຊ້ຳກັບຮູບກ່ອນໜ້າ. ກະລຸນາເລືອກຮູບໃໝ່'); } images.push(b); }
+  return { documentType: type, documents: images };
+}
 /** ທີ່ຕັ້ງ, ຊ່ອງທາງຕິດຕໍ່ ແລະ ຊ່ອງທາງຕິດຕາມ ຂອງໂຄງການ (ຜູ້ດູແລຕັ້ງຄ່າ) */
 const projectInfo = () => {
   const s = S.config.settings, digits = (p) => p.replace(/[^\d+]/g, '');
@@ -292,7 +320,7 @@ const views = {
     const m = S.me, st = m.documentStatus;
     return { title: 'ເອກະສານອ້າງອີງ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ເອກະສານອ້າງອີງ</h1>
       <p><strong>ສະຖານະ: ${DOC_STATUS[st]}</strong>${m.documentType && html`<br><span class="soft">${m.documentType}</span>`}</p>${m.documentNote && html`<p class="quietbox">ເຫດຜົນ: ${m.documentNote}</p>`}
-      ${st === 'Verified' ? html`<p>ທ່ານບໍ່ຕ້ອງສົ່ງຫຍັງອີກ.</p>` : html`<form class="stack" data-form="document">${docFields(true, m.documentType, org())}<p class="form-error" role="alert"></p><button class="btn primary big">ສົ່ງເອກະສານ</button></form>`}` };
+      ${st === 'Verified' ? html`<p>ທ່ານບໍ່ຕ້ອງສົ່ງຫຍັງອີກ.</p>` : html`<form class="stack" data-form="document">${docFields(true, m.documentType, org())}<p class="form-error" role="alert"></p><button class="btn primary big">ສົ່ງເອກະສານ</button></form>`}`, after: docNeeds };
   },
   async password() {
     return { title: 'ປ່ຽນລະຫັດຜ່ານ', body: html`${back('#/me', 'ຂ້ອຍ')}<h1 tabindex="-1">ປ່ຽນລະຫັດຜ່ານ</h1><p class="soft">ອຸປະກອນອື່ນທີ່ເຂົ້າລະບົບໄວ້ ຈະຕ້ອງເຂົ້າໃໝ່.</p><form class="stack" data-form="password"><input type="hidden" name="u" autocomplete="username" value="${S.me.username}">
@@ -557,8 +585,8 @@ const pick = (f, name, max) => { const x = f.elements[name].files[0]; return x ?
 const forms = {
   login: async (d) => signIn(await api('POST', '/auth/login', d)),
   register: async (d, f) => {
-    const cso = d.accountType === 'CSO', helpModes = cso ? [] : modesIn(f), photo = await pick(f, cso ? 'logo' : 'photo', 900); delete d.logo; const document = await pick(f, 'document', 1800);
-    const r = await api('POST', '/auth/register', { ...d, helpModes, photo: photo && await toBase64(photo), document: document && await toBase64(document), acceptPolicy: !!d.acceptPolicy }); toast('ສະໝັກສະມາຊິກສຳເລັດ'); await signIn(r); },
+    const cso = d.accountType === 'CSO', helpModes = cso ? [] : modesIn(f), photo = await pick(f, cso ? 'logo' : 'photo', 900); delete d.logo; const doc = await docShots(f); for (let i = 0; i < MAX_SHOTS; i++) delete d['shot' + i]; delete d.idKind; delete d.documentType;
+    const r = await api('POST', '/auth/register', { ...d, ...doc, helpModes, photo: photo && await toBase64(photo), acceptPolicy: !!d.acceptPolicy }); toast('ສະໝັກສະມາຊິກສຳເລັດ'); await signIn(r); },
   message: async (d, f) => {
     const v = voiceTake(); if (!v && !d.text.trim()) { $('#f-text').focus(); throw new Error('ກະລຸນາຂຽນຂໍ້ຄວາມ ຫຼື ອັດສຽງ'); }
     if (d.text.trim()) await api('POST', `/requests/${f.dataset.id}/messages`, { text: d.text });
@@ -570,7 +598,7 @@ const forms = {
   report: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/report`, d); toast('ສົ່ງລາຍງານແລ້ວ ຜູ້ດູແລຈະກວດເບິ່ງ'); go('#/request/' + f.dataset.id); },
   rate: async (d, f) => { await api('POST', `/requests/${f.dataset.id}/rating`, { stars: Number(d.stars), comment: d.comment, hours: d.hours && Number(d.hours) }); toast('ສົ່ງຄະແນນແລ້ວ ຂອບໃຈ'); go('#/requests/history'); },
   comment: async (d, f) => { await api('POST', `/posts/${f.dataset.id}/comments`, d); f.reset(); await reloadComments(); toast('ສົ່ງຄຳຄິດເຫັນແລ້ວ'); },
-  document: async (d, f) => { S.me = await api('POST', '/me/document?type=' + encodeURIComponent(org() ? CSO_DOC : d.documentType), await pick(f, 'document', 1800)); toast('ສົ່ງເອກະສານແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); go('#/me'); },
+  document: async (d, f) => { S.me = await api('POST', '/me/documents', await docShots(f)); toast('ສົ່ງເອກະສານແລ້ວ ຜູ້ດູແລຈະກວດໃຫ້'); go('#/me'); },
   edit: async (d, f) => { const old = S.me.documentStatus; if (!org()) { d.helpModes = modesIn(f); d.hidePhone = !!d.hidePhone; } if (S.photo instanceof Blob) d.photoUrl = (await api('POST', '/me/uploads', S.photo)).url; else if (S.photo === '') d.photoUrl = ''; S.me = await api('PATCH', '/me', d); toast(old && !S.me.documentStatus ? 'ບັນທຶກແລ້ວ. ກະລຸນາສົ່ງເອກະສານຄືນ' : 'ບັນທຶກແລ້ວ'); go(old && !S.me.documentStatus ? '#/document' : '#/me'); },
   password: async (d) => {
     stream?.abort();                                               // ເຊີບເວີຈະຕັດການເຊື່ອມຕໍ່ທີ່ໃຊ້ token ເກົ່າ
@@ -584,9 +612,10 @@ document.addEventListener('change', async (e) => {
   if (['kindFilter', 'areaFilter'].includes(e.target.id)) { N.onFilter(e, page); return; }
   if (e.target.name === 'accountType') { accountNeeds(); return; }
   if (e.target.name === 'mode') { requestNeeds(); return; }
-  if (['f-photo', 'f-logo', 'f-document'].includes(e.target.id)) {
+  if (['documentType', 'idKind'].includes(e.target.name)) { docNeeds(); return; }
+  if (/^f-(photo|logo|shot\d)$/.test(e.target.id)) {
     e.target.parentElement.querySelector('.preview')?.remove(); const x = e.target.files[0]; if (!x) return;
-    const im = new Image(); im.className = 'preview'; im.alt = 'ຮູບທີ່ເລືອກ'; im.src = URL.createObjectURL(x); e.target.after(im); return;
+    const im = new Image(); im.className = 'preview'; im.alt = 'ເລືອກແລ້ວ: ' + (e.target.labels[0]?.firstChild.textContent.trim() || 'ຮູບ'); im.src = URL.createObjectURL(x); e.target.after(im); return;
   }
   if (e.target.id !== 'photo' || !e.target.files[0]) return;
   try { S.photo = await shrinkImage(e.target.files[0], 640); $('#pic').innerHTML = html`${avatar(URL.createObjectURL(S.photo), 'xl')}`; toast('ເລືອກຮູບແລ້ວ ກົດບັນທຶກເພື່ອໃຊ້ຮູບນີ້'); } catch (x) { fail(x); }

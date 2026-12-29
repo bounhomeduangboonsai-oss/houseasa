@@ -6,7 +6,7 @@ export async function seed({ db, now }) {
   const t = (minAgo) => now(new Date(Date.now() - minAgo * 60000));
   const day = (n) => now(new Date(Date.now() + n * 86400000)).slice(0, 10);
   const user = (Username, FullName, Age, Gender, UserType, Phone, HelpedCount = 0, ReceivedHelpCount = 0) => db.insert('Users', {
-    Username, Password, FullName, Age, Gender, Phone, WhatsApp: Phone, UserType, CreatedAt: t(60000), PhotoURL: '', HelpedCount, ReceivedHelpCount, FcmTokens: '[]', WebPush: '[]', Status: 'Active', Province: 'VT', District: 'ສີສັດຕະນາກ', HelpModes: 'Online,Offline', DocType: 'ບັດປະຈຳຕົວ', DocID: '', DocStatus: 'Verified', DocNote: ''
+    Username, Password, FullName, Age, Gender, Phone, WhatsApp: Phone, UserType, CreatedAt: t(60000), PhotoURL: '', HelpedCount, ReceivedHelpCount, FcmTokens: '[]', WebPush: '[]', Status: 'Active', Province: 'VT', District: 'ສີສັດຕະນາກ', HelpModes: 'Online,Offline', DocType: 'ບັດປະຈຳຕົວ (ອັນເກົ່າ)', DocID: '', DocStatus: 'Verified', DocNote: ''
   });
   const v1 = await user('volunteer', 'ສົມພອນ ແກ້ວມະນີ', 29, 'ຊາຍ', 'Volunteer', '020 0000 0001', 14);
   const h1 = await user('helper', 'ບົວຄຳ ສີສະຫວາດ', 67, 'ຍິງ', 'Helper', '020 0000 0002', 0, 5);

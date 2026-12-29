@@ -75,7 +75,7 @@ export function createBackup(ctx) {
       const others = all.filter((u) => u.Status !== 'Deleted' && !same(u.ID, memberId));
       if (others.some((u) => String(u.Username).toLowerCase() === String(old.Username).toLowerCase())) throw conflict('ມີຄົນອື່ນໃຊ້ຊື່ຜູ້ໃຊ້ນີ້ແລ້ວ');
       if (others.some((u) => (u.UserType === 'Org') === (old.UserType === 'Org') && samePhone(u.Phone, old.Phone))) throw conflict('ເບີໂທນີ້ມີບັນຊີໃໝ່ແລ້ວ');
-      const hasDoc = !!old.DocID && !!(await files.readDocument(old.DocID));
+      let hasDoc = !!old.DocID; for (let i = 0; hasDoc && i < old.DocID.split(',').length; i++) hasDoc = !!(await files.readDocument(old.DocID, i));
       const rec = { ...old, FcmTokens: '[]', WebPush: '[]', DeletedBy: '', PhotoURL: await photo(old.PhotoURL), DocID: hasDoc ? old.DocID : '',
         ...(!hasDoc && old.DocStatus === 'Pending' && { DocStatus: '', DocType: '' }) };
       if (cur) await db.update('Users', memberId, rec); else await db.insert('Users', rec, { id: old.ID });

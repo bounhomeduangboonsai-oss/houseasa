@@ -120,7 +120,7 @@ export function createAdmin(ctx) {
     return list.map((u) => ({
       id: u.ID, username: u.Username, fullName: u.FullName, age: u.Age, gender: u.Gender, phone: String(u.Phone ?? ''), whatsapp: String(u.WhatsApp ?? ''), province: u.Province || '', district: u.District || '',
       userType: u.UserType, status: u.Status === 'Suspended' ? 'Suspended' : 'Active', photoUrl: imageUrl(u.PhotoURL), createdAt: u.CreatedAt,
-      org: orgOf(u), helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', hasDocument: !!u.DocID,
+      org: orgOf(u), helpModes: modesOf(u), documentType: u.DocType || '', documentStatus: u.DocStatus || '', hasDocument: !!u.DocID, documentCount: u.DocID ? String(u.DocID).split(',').length : 0,
       rating: rate(u), helped: Number(u.HelpedCount) || 0, received: Number(u.ReceivedHelpCount) || 0
     }));
   }
@@ -153,10 +153,10 @@ export function createAdmin(ctx) {
     await audit('ຕັ້ງລະຫັດຜ່ານໃໝ່', u.FullName);
     return { password: pass };
   }
-  async function document(id) {
-    const u = await member(id), f = await files.readDocument(u.DocID);
+  async function document(id, n = 0) {
+    const u = await member(id), f = await files.readDocument(u.DocID, n);
     if (!f) throw notFound('ບໍ່ມີຮູບເອກະສານ ຫຼື ເປີດບໍ່ໄດ້ ໃຫ້ສະມາຊິກສົ່ງໃໝ່');
-    await audit('ເບິ່ງເອກະສານ', u.FullName, u.DocType);
+    if (n === 0) await audit('ເບິ່ງເອກະສານ', u.FullName, u.DocType);
     return f;
   }
   async function verify(id, b) {

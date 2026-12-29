@@ -1,6 +1,6 @@
 // Service worker: ເປີດແອັບໄດ້ໄວ/ຕອນອອບລາຍ ແລະ ຮັບແຈ້ງເຕືອນ
 const CACHE = 'houseasa-dev';      // ເຊີບເວີປ່ຽນເປັນລະຫັດຂອງໜ້າຈໍ (src/app.js /sw.js)
-const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/lib.js', '/js/seen.js', '/js/route.js', '/js/nettest.js', '/js/icons.js', '/js/push.js', '/js/voice.js', '/js/regions.js', '/js/notices.js', '/js/certificate.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
+const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/lib.js', '/js/seen.js', '/js/route.js', '/js/nettest.js', '/js/icons.js', '/js/push.js', '/js/voice.js', '/js/regions.js', '/js/docs.js', '/js/notices.js', '/js/certificate.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
   '/fonts/noto-sans-lao-lao-wght-normal.woff2', '/fonts/noto-sans-lao-latin-wght-normal.woff2', '/fonts/noto-sans-lao-looped-lao-wght-normal.woff2', '/fonts/noto-sans-lao-looped-latin-wght-normal.woff2'];
 const ours = (r) => r && r.ok && r.headers.get('x-app') === 'houseasa';      // ບໍ່ເກັບໜ້າລໍຖ້າຂອງ hosting
 

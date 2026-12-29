@@ -30,7 +30,7 @@ code.pass{display:block;font-size:1.5rem;letter-spacing:.08em;background:var(--m
   .cards thead{display:none}.cards,.cards tbody,.cards tr,.cards td{display:block}.cards tr{border-top:1px solid var(--line);padding:.6rem 0}.cards td{border:0;padding:.2rem 1rem}.cards caption{display:block}
 }
 .tools label{display:block;margin-bottom:.3rem}
-dialog.wide{width:min(46rem,calc(100vw - 2rem))}.document{display:block;max-width:100%;max-height:60vh;margin:0 auto 1rem;border:1px solid var(--line);border-radius:.5rem}
+.shot{margin:0 0 1rem}.shot figcaption{font-weight:600;margin-bottom:.4rem}dialog.wide{width:min(46rem,calc(100vw - 2rem))}.document{display:block;max-width:100%;max-height:60vh;margin:0 auto 1rem;border:1px solid var(--line);border-radius:.5rem}
 .pill{margin-left:auto;background:var(--sun);color:var(--ink,#10241b);border-radius:1rem;padding:0 .55rem;font-weight:700;font-size:.9rem}
 .who{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:1rem;margin:0 0 1rem}.who dt{color:var(--soft)}.who dd{margin:0}
 .restore{list-style:none;padding:0;margin:0 0 1rem}.restore li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.6rem 0;border-bottom:1px solid var(--line)}.restore small{display:block;color:var(--soft)}

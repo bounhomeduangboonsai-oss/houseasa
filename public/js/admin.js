@@ -1,4 +1,5 @@
 import { html, icon, $, ago, dayText, createApi, toast, ask, busy, submit, badge, avatar, stars, field, empty, shrinkImage, choice, modeText, DOC_STATUS, HOURS, orgTag, select } from './lib.js';
+import { SHOTS } from './docs.js';
 import { PROVINCES, provinceName, areaText } from './regions.js';
 import { longDay, monthName } from './certificate.js';
 import { kindName } from './notices.js';
@@ -224,13 +225,13 @@ document.addEventListener('input', (e) => { if (['f-q', 'type', 'status', 'provi
 
 const yes = async (o, b, fn) => { if (await ask(o)) await busy(b, fn); };
 async function reviewDocument(m, url) {
-  const src = URL.createObjectURL(await api('GET', url + '/document')), d = document.createElement('dialog');
+  const names = SHOTS[m.documentType] || [], pics = await Promise.all(Array.from({ length: m.documentCount || 1 }, async (_, i) => URL.createObjectURL(await api('GET', url + '/document?n=' + i)))), d = document.createElement('dialog');
   d.className = 'wide'; d.setAttribute('aria-labelledby', 'docTitle');
-  d.innerHTML = html`<form method="dialog"><h2 id="docTitle">ເອກະສານຂອງ ${m.fullName}</h2>${orgTag(m)}<p>${m.documentType}. ສະຖານະ: ${DOC_STATUS[m.documentStatus]}</p><img class="document" src="${src}" alt="ຮູບ${m.documentType}ຂອງ ${m.fullName}">
+  d.innerHTML = html`<form method="dialog"><h2 id="docTitle">ເອກະສານຂອງ ${m.fullName}</h2>${orgTag(m)}<p>${m.documentType}. ສະຖານະ: ${DOC_STATUS[m.documentStatus]}</p>${names.length > 0 && pics.length !== names.length && html`<p class="quietbox">ສົ່ງມາ ${pics.length} ຮູບ ຈາກ ${names.length} ຮູບທີ່ຕ້ອງມີ.</p>`}${pics.map((src, i) => { const t = pics.length > 1 || names.length === 1 ? names[i] || `ຮູບທີ ${i + 1}` : 'ຮູບ' + m.documentType; return html`<figure class="shot"><figcaption>${pics.length > 1 && `${i + 1} ໃນ ${pics.length}: `}${t}</figcaption><img class="document" src="${src}" alt="${t} ຂອງ ${m.fullName}"></figure>`; })}
     ${m.documentStatus === 'Pending' && field('note', 'ເຫດຜົນ ຖ້າບໍ່ຜ່ານ', { required: false, maxlength: 200, placeholder: 'ເຊັ່ນ ຮູບມົວ ອ່ານຊື່ບໍ່ໄດ້' })}
     <div class="actions">${m.documentStatus === 'Pending' ? html`<button class="btn primary" value="ok-drop">ຢືນຢັນ ແລະ ລຶບຮູບເອກະສານ</button><button class="btn" value="ok">ຢືນຢັນ ແລະ ເກັບຮູບໄວ້</button><button class="btn plain red" value="no">ບໍ່ຜ່ານ</button>` : html`<button class="btn" value="ok-drop">ລຶບຮູບເອກະສານ</button>`}<button class="btn plain" value="">ປິດ</button></div></form>`;
   document.body.append(d); d.showModal();
-  const [v, note] = await new Promise((r) => d.addEventListener('close', () => { const n = $('#f-note', d)?.value || ''; d.remove(); URL.revokeObjectURL(src); r([d.returnValue, n]); }));
+  const [v, note] = await new Promise((r) => d.addEventListener('close', () => { const n = $('#f-note', d)?.value || ''; d.remove(); pics.forEach((x) => URL.revokeObjectURL(x)); r([d.returnValue, n]); }));
   if (!v) return;
   await api('POST', url + '/verify', v === 'no' ? { status: 'Rejected', note } : { status: 'Verified', removeImage: v === 'ok-drop' });
   toast(v === 'no' ? 'ແຈ້ງສະມາຊິກໃຫ້ສົ່ງໃໝ່ແລ້ວ' : 'ຢືນຢັນຕົວຕົນແລ້ວ'); await render(true);

@@ -1,13 +1,12 @@
 import { bad, unauthorized, forbidden, tooMany, conflict } from '../lib/errors.js';
 import { hashPassword, verifyPassword } from '../lib/security.js';
 import { CODES } from '../../public/js/regions.js';
+import { CSO_DOC, ID_CARD, SHOTS } from '../../public/js/docs.js';
 import { same, text, oneOf, age, phone, intlPhone, imageUrl, samePhone } from '../lib/util.js';
 
 export const GENDERS = ['ຊາຍ', 'ຍິງ', 'ອື່ນໆ'];
-export const CSO_DOC = 'ໃບອະນຸຍາດອົງກອນ';
 /** 1 ອົງກອນ 1 ບັນຊີ: ທຽບຊື່ໂດຍບໍ່ສົນຍະຫວ່າງ, ເຄື່ອງໝາຍ ແລະ ຄຳວ່າ ສະມາຄົມ/ອົງກອນ ຢູ່ໜ້າ */
 const orgKey = (s) => String(s || '').toLowerCase().replace(/[\s.,()'"“”‘’\u200b-]/g, '').replace(/^(ສະມາຄົມ|ອົງກອນ|ອົງການ)/, '');
-export const DOC_TYPES = ['ບັດປະຈຳຕົວ', 'ປຶ້ມສຳມະໂນຄົວ', 'ບັດນັກສຶກສາ', 'ປຶ້ມຜ່ານແດນ', CSO_DOC];
 /** ຊື່ສະມາຄົມ ຖ້າລົງທະບຽນໃນນາມສະມາຄົມ, '' ຖ້າສ່ວນຕົວ (ລວມບັນຊີເກົ່າ) */
 export const orgOf = (u) => (u?.AccountType === 'CSO' ? String(u.OrgName || '') : '');
 export const HELP_MODES = ['Online', 'Offline'];
@@ -28,7 +27,15 @@ export function createUsers(ctx) {
   }
   const taken = (rows, name, exceptId) => { if (name && rows.some((x) => !same(x.ID, exceptId) && orgKey(orgOf(x)) === orgKey(name))) throw conflict('ອົງກອນນີ້ມີບັນຊີແລ້ວ. 1 ອົງກອນ ມີໄດ້ 1 ບັນຊີ. ຖ້າທ່ານເປັນຜູ້ຮັບຜິດຊອບ ກະລຸນາຕິດຕໍ່ຜູ້ດູແລໂຄງການ', 'org_taken'); };
   const isOrg = (u) => u.UserType === 'Org';                       // ຜູ້ຕາງໜ້າມີບັນຊີສ່ວນຕົວດ້ວຍເບີດຽວກັນໄດ້
-  const docKind = (v, org) => { const t = oneOf(v, DOC_TYPES, 'ປະເພດເອກະສານ'); if ((t === CSO_DOC) !== !!org) throw bad(org ? 'ບັນຊີອົງກອນໃຊ້ໃບອະນຸຍາດອົງກອນ' : 'ໃບອະນຸຍາດໃຊ້ໄດ້ສະເພາະບັນຊີອົງກອນ'); return t; };
+  const docKind = (v, org) => { if (v === ID_CARD && !org) throw bad('ກະລຸນາເລືອກວ່າ ບັດປະຈຳຕົວ ອັນເກົ່າ ຫຼື ອັນໃໝ່.' + STALE); const t = oneOf(v, Object.keys(SHOTS), 'ປະເພດເອກະສານ'); if ((t === CSO_DOC) !== !!org) throw bad(org ? 'ບັນຊີອົງກອນໃຊ້ໃບອະນຸຍາດອົງກອນ' : 'ໃບອະນຸຍາດໃຊ້ໄດ້ສະເພາະບັນຊີອົງກອນ'); return t; };
+  const STALE = ' ຖ້າບໍ່ເຫັນຊ່ອງນີ້ ກະລຸນາປິດແອັບ ແລ້ວເປີດຄືນ.';
+  /** ກວດຈຳນວນຮູບຕາມຊະນິດເອກະສານ. ຮັບ base64 ຫຼື Buffer */
+  function shots(type, list) {
+    const need = SHOTS[type], bufs = (Array.isArray(list) ? list : []).slice(0, 10).map((x, i) => (Buffer.isBuffer(x) ? (files.check(x, 'image'), x) : files.fromBase64(x, 'image', need[i] || 'ຮູບ')));
+    if (bufs.length !== need.length) throw bad(`${type} ຕ້ອງມີ ${need.length} ຮູບ: ${need.join(', ')}.${STALE}`);
+    if (bufs.some((b, i) => bufs.slice(0, i).some((x) => x.equals(b)))) throw bad('ມີຮູບຊ້ຳກັນ. ກະລຸນາເລືອກຮູບໃໝ່ໃຫ້ແຕ່ລະຊ່ອງ');
+    return bufs;
+  }
   const area = (b) => ({ Province: oneOf(b?.province, CODES, 'ແຂວງ'), District: text(b?.district ?? '', 'ເມືອງ', { min: 0, max: 80 }) });
   function helpModes(v) {
     const list = Array.isArray(v) ? HELP_MODES.filter((m) => v.includes(m)) : [];
@@ -94,8 +101,9 @@ export function createUsers(ctx) {
     };
     const rules = await ctx.content.settings();
     const photo = image(body?.photo, 'ຮູບຂອງທ່ານ', !org && rules.RequirePhoto === 'yes');
-    const doc = image(body?.document, 'ຮູບເອກະສານອ້າງອີງ', rules.RequireDocument === 'yes');
-    const docType = doc ? org ? CSO_DOC : docKind(body?.documentType, '') : '';
+    const sent = (Array.isArray(body?.documents) ? body.documents : [body?.document]).filter(Boolean), docType = sent.length ? org ? CSO_DOC : docKind(body?.documentType, '') : '';
+    if (!sent.length && rules.RequireDocument === 'yes') throw bad('ກະລຸນາເລືອກຮູບເອກະສານອ້າງອີງ');
+    const docs = sent.length ? shots(docType, sent) : null;
     if (body?.acceptPolicy !== true) throw bad('ກະລຸນາຍອມຮັບນະໂຍບາຍຄວາມເປັນສ່ວນຕົວກ່ອນ');
     rec.Password = await hashPassword(password);
     limiter.hit('reg:' + ip, 3600000);
@@ -104,11 +112,11 @@ export function createUsers(ctx) {
       taken(rows, acc.OrgName);
       if (rows.some((x) => isOrg(x) === org && samePhone(x.Phone, ph))) throw conflict(DUP_PHONE, 'phone_taken');
     } });
-    if (photo || doc) {
+    if (photo || docs) {
       const patch = {};
       try {
         if (photo) patch.PhotoURL = await files.save(photo, 'image', 'u' + u.ID);
-        if (doc) Object.assign(patch, { DocID: await files.saveDocument(doc, 'u' + u.ID), DocType: docType, DocStatus: 'Pending' });
+        if (docs) Object.assign(patch, { DocID: await files.saveDocuments(docs, 'u' + u.ID), DocType: docType, DocStatus: 'Pending' });
         u = await db.update('Users', u.ID, patch);
       } catch (e) {                                              // ເກັບຮູບບໍ່ສຳເລັດ: ບໍ່ປະບັນຊີເຄິ່ງໆກາງໆໄວ້
         await files.drop(patch.PhotoURL).catch(() => {}); await files.dropDocument(patch.DocID).catch(() => {});
@@ -116,7 +124,7 @@ export function createUsers(ctx) {
       }
     }
     ctx.impact.count({ [org ? 'NewOrgs' : u.UserType === 'Volunteer' ? 'NewVolunteers' : 'NewHelpers']: 1 }, u.Province);
-    ctx.admin.alert({ title: doc ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${orgOf(u) || u.FullName} (${org ? 'ອົງກອນ' : u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members', province: u.Province });
+    ctx.admin.alert({ title: docs ? 'ມີສະມາຊິກໃໝ່ ລໍຖ້າກວດເອກະສານ' : 'ມີສະມາຊິກໃໝ່', body: `${orgOf(u) || u.FullName} (${org ? 'ອົງກອນ' : u.UserType === 'Volunteer' ? 'ອາສາສະໝັກ' : 'ຜູ້ຂໍຄວາມຊ່ວຍເຫຼືອ'})`, path: 'admin#/members', province: u.Province });
     return { token: issue(u), user: await profile(u) };
   }
 
@@ -177,9 +185,8 @@ export function createUsers(ctx) {
   }
 
   /** ສົ່ງເອກະສານໃໝ່ (ສະມາຊິກເກົ່າ ຫຼື ເອກະສານບໍ່ຜ່ານ) */
-  async function submitDocument(me, type, buf) {
-    docKind(type, orgOf(me));
-    const id = await files.saveDocument(buf, 'u' + me.ID);
+  async function submitDocument(me, type, images) {
+    const id = await files.saveDocuments(shots(docKind(type, orgOf(me)), images), 'u' + me.ID);
     const u = await db.update('Users', me.ID, { DocType: type, DocID: id, DocStatus: 'Pending', DocNote: '' });
     await files.dropDocument(me.DocID).catch(() => {});
     ctx.admin.alert({ title: 'ມີເອກະສານລໍຖ້າກວດ', body: orgOf(u) || u.FullName, path: 'admin#/members', province: u.Province });

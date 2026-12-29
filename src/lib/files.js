@@ -59,16 +59,25 @@ export function createFiles({ db, now, cfg }) {
       }
       return id;
     },
-    async readDocument(id) {
+    /** ເອກະສານຫຼາຍຮູບ: ຄືນລະຫັດຄັ່ນດ້ວຍ , */
+    async saveDocuments(list, owner) {
+      const ids = [];
+      try { for (const b of list) ids.push(await this.saveDocument(b, owner)); } catch (e) { await this.dropDocument(ids.join(',')).catch(() => {}); throw e; }
+      return ids.join(',');
+    },
+    async readDocument(ids, n = 0) {
+      const id = String(ids || '').split(',')[n];
       const head = /^[a-f0-9]{24}$/.test(id || '') ? await be.get('Documents', id) : null;
       if (!head) return null;
       const rest = await Promise.all(Array.from({ length: head.rec.Parts - 1 }, (_, i) => be.get('Documents', `${id}_${i + 1}`)));
       if (rest.some((r) => !r)) return null;
       try { return { mime: head.rec.Mime, data: unseal(Buffer.concat([head.rec.Data, ...rest.map((r) => r.rec.Data)])) }; } catch { return null; }   // ກຸນແຈເຊີບເວີປ່ຽນ: ເປີດບໍ່ໄດ້
     },
-    async dropDocument(id) {
-      const head = /^[a-f0-9]{24}$/.test(id || '') ? await be.get('Documents', id) : null;
-      for (let i = 0; head && i < (head.rec.Parts || 1); i++) await be.remove('Documents', i ? `${id}_${i}` : id);
+    async dropDocument(ids) {
+      for (const id of String(ids || '').split(',')) {
+        const head = /^[a-f0-9]{24}$/.test(id) ? await be.get('Documents', id) : null;
+        for (let i = 0; head && i < (head.rec.Parts || 1); i++) await be.remove('Documents', i ? `${id}_${i}` : id);
+      }
     },
     async save(buf, kind, owner = '', name = '') {
       const mime = check(buf, kind);

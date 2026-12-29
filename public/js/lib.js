@@ -1,3 +1,4 @@
+import { reach } from './route.js';
 import { PROVINCES } from './regions.js';
 // ເຄື່ອງມືທີ່ໃຊ້ຮ່ວມກັນລະຫວ່າງແອັບ ແລະ ໜ້າຜູ້ດູແລ
 import { ICONS } from './icons.js';
@@ -56,7 +57,7 @@ export function createApi({ base, getToken, onExpired }) {
     const token = getToken(), raw = body instanceof Blob; let shown = false, res;
     const t = quiet ? 0 : setTimeout(() => { shown = true; slow(true); }, 5000);
     try {
-      res = await fetch(base + path, {
+      res = await reach(base + path, {
         method, signal: AbortSignal.timeout(90000),
         headers: { ...(token && { authorization: 'Bearer ' + token }), ...(body !== undefined && { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }) },
         body: body === undefined ? undefined : raw ? body : JSON.stringify(body)

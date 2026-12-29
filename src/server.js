@@ -19,6 +19,7 @@ const ctx = createContext(cfg, cfg.demo ? {} : { auth, backend: opened.backend, 
 if (cfg.legacyPepper) ctx.log.info('config', `PASSWORD_PEPPER ຍາວ ${cfg.legacyPepper.length} ຕົວ, ລາຍນິ້ວມື ${createHash('sha256').update(cfg.legacyPepper).digest('hex').slice(0, 8)}`);
 else if (!cfg.demo) ctx.log.warn('config', 'ບໍ່ມີ PASSWORD_PEPPER: ບັນຊີເກົ່າຈະເຂົ້າລະບົບບໍ່ໄດ້');
 if (cfg.demo) await (await import('./demo.js')).seed(ctx);
+if (opened.backend?.gatewayKey) ctx.gatewayKey = await opened.backend.gatewayKey().catch((e) => { ctx.log.warn('gateway', e.message); return ''; });
 
 const server = createApp(ctx).listen(cfg.port, (err) => {
   if (err) { console.error('ເປີດພອດ ' + cfg.port + ' ບໍ່ໄດ້: ' + err.message); process.exit(1); }

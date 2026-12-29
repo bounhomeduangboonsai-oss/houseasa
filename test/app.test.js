@@ -464,3 +464,13 @@ test('ເບີໂທ ແລະ ລິ້ງ', () => {
   for (const x of ['020 5555 1234', '2055551234', '+856 20 5555 1234', '00856 2055551234', '8562055551234']) assert.equal(intlPhone(x), '8562055551234');
   assert.equal(httpUrl('javascript:alert(1)'), ''); assert.equal(imageUrl('https://drive.google.com/uc?id=1234567890abc').includes('thumbnail'), true); assert.equal(imageUrl('javascript:1'), '');
 });
+test('ທາງ Supabase: ເຊື່ອ IP ສະເພາະເມື່ອກຸນແຈຖືກ ແລະ ຊຸດໜ້າຈໍສຳລັບ Android', async () => {
+  ctx.gatewayKey = 'k'.repeat(64);
+  const n = (ip) => ctx.limiter.count('anon:' + ip), hit = (key, ip) => fetch(base + '/api/config', { headers: { 'x-houseasa-gateway': key, 'x-houseasa-ip': ip } });
+  await hit('k'.repeat(64), '9.9.9.1'); assert.equal(n('9.9.9.1'), 1);
+  await hit('x'.repeat(64), '9.9.9.2'); await hit('', '9.9.9.2'); assert.equal(n('9.9.9.2'), 0);
+  ctx.gatewayKey = ''; await hit('', '9.9.9.3'); assert.equal(n('9.9.9.3'), 0);
+  const r = await fetch(base + '/ui.json'), ui = await r.json();
+  assert.match(ui.files['/'], /<title>/); assert.ok(ui.files['/admin'] && ui.files['/js/route.js'] && ui.files['/css/app.css']); assert.match(ui.headers['Content-Security-Policy'], /connect-src 'self' https:\/\/[a-z]+\.supabase\.co/);
+  assert.equal((await fetch(base + '/ui.json?have=' + ui.hash)).status, 204);
+});

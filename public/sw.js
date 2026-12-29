@@ -1,14 +1,20 @@
 // Service worker: ເປີດແອັບໄດ້ໄວ/ຕອນອອບລາຍ ແລະ ຮັບແຈ້ງເຕືອນ
 const CACHE = 'houseasa-v3';
-const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/lib.js', '/js/icons.js', '/js/push.js', '/js/voice.js', '/js/regions.js', '/js/notices.js', '/js/certificate.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
+const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/lib.js', '/js/route.js', '/js/icons.js', '/js/push.js', '/js/voice.js', '/js/regions.js', '/js/notices.js', '/js/certificate.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
   '/fonts/noto-sans-lao-lao-wght-normal.woff2', '/fonts/noto-sans-lao-latin-wght-normal.woff2', '/fonts/noto-sans-lao-looped-lao-wght-normal.woff2', '/fonts/noto-sans-lao-looped-latin-wght-normal.woff2'];
 const ours = (r) => r && r.ok && r.headers.get('x-app') === 'houseasa';      // ບໍ່ເກັບໜ້າລໍຖ້າຂອງ hosting
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 
+const GATEWAY = 'https://bdoednaisgwysmkzxpvi.supabase.co/functions/v1/houseasa';
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
+  // ຮູບ ແລະ ສຽງ: ຖ້າເຄືອຂ່າຍໄປບໍ່ຮອດເຊີບເວີ ໃຫ້ໃຊ້ທາງ Supabase
+  if (e.request.method === 'GET' && u.origin === location.origin && u.hostname === 'houseasa.onrender.com' && u.pathname.startsWith('/files/')) {
+    const range = e.request.headers.get('range');
+    e.respondWith(fetch(e.request).catch(() => fetch(GATEWAY + u.pathname, range ? { headers: { range } } : {}))); return;
+  }
   if (e.request.method !== 'GET' || u.origin !== location.origin || /^\/(api|files|admin|healthz)/.test(u.pathname)) return;
   const key = e.request.mode === 'navigate' ? '/' : u.pathname;
   e.respondWith((async () => {

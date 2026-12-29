@@ -5,7 +5,8 @@ export function createEvents() {
   const clients = new Set();
   const beat = setInterval(() => { for (const c of clients) c.res.write(': ok\n\n'); }, 25000);
   beat.unref();
-  const emit = (filter, event) => { const s = 'data: ' + JSON.stringify(event) + '\n\n'; for (const c of clients) if (filter(c.user)) c.res.write(s); };
+  let n = Date.now();                                             // ເລີ່ມຕ່າງກັນທຸກເທື່ອທີ່ເຊີບເວີເປີດໃໝ່
+  const emit = (filter, event) => { n++; const s = 'data: ' + JSON.stringify({ ...event, n }) + '\n\n'; for (const c of clients) if (filter(c.user)) c.res.write(s); };
   return {
     add(user, res) {
       const mine = [...clients].filter((c) => same(c.user.ID, user.ID));
@@ -13,7 +14,7 @@ export function createEvents() {
       const c = { user, res };
       clients.add(c);
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
-      res.write('data: {"type":"hello"}\n\n');
+      res.write('data: ' + JSON.stringify({ type: 'hello', n }) + '\n\n');
       res.on('close', () => clients.delete(c));
     },
     toUser: (id, e) => emit((u) => same(u.ID, id), e),

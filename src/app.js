@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -16,7 +18,7 @@ export function createApp(ctx) {
   app.set('trust proxy', cfg.trustProxy);
   app.use(helmet({
     contentSecurityPolicy: { useDefaults: false, directives: {
-      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'"],
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'", 'https://bdoednaisgwysmkzxpvi.supabase.co'],
       imgSrc: ["'self'", 'data:', 'blob:', 'https://drive.google.com', 'https://*.googleusercontent.com'], mediaSrc: ["'self'", 'blob:'],
       workerSrc: ["'self'"], manifestSrc: ["'self'"], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"]
     } },
@@ -25,7 +27,9 @@ export function createApp(ctx) {
   app.use((req, res, next) => { res.setHeader('X-App', 'houseasa'); res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(self), payment=()'); next(); });
   app.use(compression({ filter: (req, res) => !/event-stream/.test(String(res.getHeader('content-type'))) && compression.filter(req, res) }));
 
-  const ip = (req) => (cfg.onRender && req.get('cf-connecting-ip')) || req.ip || '';
+  // ຜູ້ໃຊ້ທີ່ມາທາງ Supabase: ເຊື່ອ IP ທີ່ສົ່ງມາ ສະເພາະເມື່ອມີກຸນແຈຂອງທາງນັ້ນ
+  const gateway = (req) => { const k = ctx.gatewayKey || '', g = req.get('x-houseasa-gateway') || ''; return k.length > 30 && g.length === k.length && crypto.timingSafeEqual(Buffer.from(g), Buffer.from(k)); };
+  const ip = (req) => (gateway(req) && req.get('x-houseasa-ip')) || (cfg.onRender && req.get('cf-connecting-ip')) || req.ip || '';
   const bearer = (req) => (/^Bearer (.+)$/.exec(req.get('authorization') || '') || [])[1];
   const h = (fn) => async (req, res) => { const out = await fn(req, res); if (!res.headersSent) res.json(out ?? { ok: true }); };
 
@@ -199,6 +203,18 @@ export function createApp(ctx) {
   app.use('/api', api);
 
   // ---------- ໜ້າເວັບ ----------
+  // ໜ້າຈໍທັງຊຸດໃນໄຟລ໌ດຽວ: ແອັບ Android ເກັບໄວ້ໃນເຄື່ອງ ແລະ ອັບເດດເອງ
+  const ui = (() => {
+    const out = { '/': 'index.html', '/admin': 'admin.html', '/manifest.webmanifest': 'manifest.webmanifest' };
+    for (const d of ['css', 'js']) for (const f of fs.readdirSync(path.join(PUBLIC, d)).sort()) out[`/${d}/${f}`] = d + '/' + f;
+    const files = Object.fromEntries(Object.entries(out).map(([k, f]) => [k, fs.readFileSync(path.join(PUBLIC, f), 'utf8')]));
+    return { hash: crypto.createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16), files };
+  })();
+  app.get('/ui.json', (req, res) => {
+    if (req.query.have === ui.hash) return res.status(204).end();
+    const headers = Object.fromEntries(['Content-Security-Policy', 'Permissions-Policy', 'Referrer-Policy', 'X-Content-Type-Options'].map((k) => [k, res.getHeader(k)]));
+    res.set('Cache-Control', 'no-cache').json({ hash: ui.hash, headers, files: ui.files });
+  });
   app.get('/admin', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(PUBLIC, 'admin.html')));
   app.use(express.static(PUBLIC, {
     setHeaders: (res, file) => res.setHeader('Cache-Control', /[\\/](fonts|icons)[\\/]/.test(file) ? 'public, max-age=2592000' : 'no-cache')

@@ -34,6 +34,8 @@ export class SupabaseBackend {
     throw last;
   }
   state() { return this.rpc('hs_state'); }
+  /** ກຸນແຈທີ່ທາງ Supabase (supabase/functions/houseasa) ໃຊ້ຢືນຢັນຕົວກັບເຊີບເວີ */
+  gatewayKey() { return this.rpc('hs_gateway'); }
   async list(table) {
     const out = [], lim = BINARY.has(table) ? 10 : PAGE; let after = '';
     for (;;) { const rows = await this.rpc('hs_list', { t: table, after, lim }); for (const r of rows) out.push(join(r)); if (rows.length < lim) return out; after = rows.at(-1).id; }

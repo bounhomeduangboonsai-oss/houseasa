@@ -15,3 +15,7 @@ npm test
 - ຕາຕະລາງຢູ່ໃນ schema `houseasa` (`supabase/schema.sql`). ເບິ່ງຂໍ້ມູນໄດ້ຈາກ view `members`, `requests`, `volunteer_hours`, `announcements`.
 - ກຸນແຈຂອງເຊີບເວີຄິດໄລ່ຈາກກຸນແຈ Firebase. ຖ້າປ່ຽນກຸນແຈ Firebase ເຊີບເວີຈະເປີດຖານຂໍ້ມູນ ແລະ ເອກະສານທີ່ເຂົ້າລະຫັດໄວ້ບໍ່ໄດ້.
 - ເຊີບເວີທີ່ລົງທະບຽນກຸນແຈແລ້ວ ຈະບໍ່ກັບໄປໃຊ້ Firestore ເອງ. `DATABASE=firestore` ບັງຄັບໃຫ້ກັບ ແຕ່ຂໍ້ມູນຫຼັງວັນຍ້າຍຈະບໍ່ມີຢູ່ໃນນັ້ນ.
+
+## ເສັ້ນທາງສຳຮອງ
+
+ບາງເຄືອຂ່າຍເປີດ onrender.com ບໍ່ໄດ້. Edge Function `supabase/functions/houseasa` ຮັບຄຳຂໍທາງ supabase.co ແລ້ວສົ່ງຕໍ່ຫາເຊີບເວີ. `public/js/route.js` ເລືອກທາງທີ່ໃຊ້ໄດ້ເອງ. ແອັບ Android 3.3 ຂຶ້ນໄປເກັບໜ້າຈໍໄວ້ໃນເຄື່ອງ (`/ui.json`) ແລະ ໃຊ້ທາງນີ້ກ່ອນ.

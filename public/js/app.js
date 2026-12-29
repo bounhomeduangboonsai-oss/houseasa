@@ -3,6 +3,7 @@ import { areaText, provinceName } from './regions.js';
 import { createNoticeViews, noticeCard } from './notices.js';
 import { drawCertificate, longDay } from './certificate.js';
 import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
+import { base } from './route.js';
 import { enablePush, disablePush, pushState, isNative, iosBrowser } from './push.js';
 
 const root = $('#root');
@@ -369,18 +370,21 @@ function signOut() {
 // ---------- ອັບເດດທັນທີ ----------
 let stream = null, chimeReady = null;
 async function connect() {
-  stream?.abort(); const ctl = stream = new AbortController(); let wait = 1000, first = true;
+  stream?.abort(); const ctl = stream = new AbortController(); let wait = 1000, first = true, seen;
   while (S.me && stream === ctl) {
     try {
-      const res = await fetch('/api/events', { headers: { authorization: 'Bearer ' + S.token }, signal: ctl.signal });
+      const res = await fetch(base() + '/api/events', { headers: { authorization: 'Bearer ' + S.token }, signal: ctl.signal });
       if (!res.ok) { if (res.status === 401) { api('GET', '/me', undefined, { quiet: true }).catch(() => {}); return; } throw new Error('stream'); }
-      if (!first) refreshSoon();                                   // ອາດພາດບາງຢ່າງລະຫວ່າງຂາດການເຊື່ອມຕໍ່
-      first = false; wait = 1000;
+      wait = 1000;
       const rd = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
       for (;;) {
         const { value, done } = await rd.read(); if (done) break;
         buf += value; const parts = buf.split('\n\n'); buf = parts.pop();
-        for (const p of parts) if (p.startsWith('data: ')) onEvent(JSON.parse(p.slice(6)));
+        for (const p of parts) if (p.startsWith('data: ')) {
+          const e = JSON.parse(p.slice(6));
+          if (e.type === 'hello' && !first && e.n !== seen) refreshSoon();             // ມີການປ່ຽນແປງລະຫວ່າງຂາດການເຊື່ອມຕໍ່
+          first = false; seen = e.n; onEvent(e);
+        }
       }
     } catch { if (ctl.signal.aborted) return; }
     await new Promise((r) => setTimeout(r, wait)); wait = Math.min(wait * 2, 60000);
@@ -554,10 +558,17 @@ addEventListener('hashchange', () => { S.photo = undefined; });
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installer = e; });
 
 // ---------- ເລີ່ມຕົ້ນ ----------
+/** ລອງໃໝ່ເອງຢູ່ເບື້ອງຫຼັງ ຈົນກວ່າຈະຕໍ່ໄດ້ */
+let retrying = 0;
+function retry() {
+  const n = ++retrying, on = () => { if (n === retrying && $('#again')) api('GET', '/config', undefined, { quiet: true }).then(() => { if (n === retrying && $('#again')) boot(); }, () => {}); };
+  addEventListener('online', on, { once: true });
+  const t = setInterval(() => { if (n !== retrying || !$('#again')) clearInterval(t); else if (!document.hidden) on(); }, 10000);
+}
 async function boot() {
   try {
     [S.config, S.me] = await Promise.all([api('GET', '/config'), S.token ? api('GET', '/me').catch((e) => { if (e.status === 401) return null; throw e; }) : null]);
-  } catch (e) { root.innerHTML = html`<main class="boot">${empty('info', e.message, '', html`<button type="button" class="btn" id="again">ລອງໃໝ່</button>`)}</main>`; $('#again').onclick = boot; addEventListener('online', () => { if ($('#again')) boot(); }, { once: true }); return; }
+  } catch (e) { root.innerHTML = html`<main class="boot">${empty('info', e.message, '', html`<button type="button" class="btn" id="again">ລອງໃໝ່</button>`)}</main>`; $('#again').onclick = boot; retry(); return; }
   if (S.me) { connect(); enablePush(api, S.config.vapidKey, false).catch(() => {}); }
   render();
 }

@@ -14,7 +14,7 @@ import { createContext } from '../src/context.js';
 
 let pg, srv, url, fire; const logs = [], log = { info: (w, m) => logs.push(m) };
 before(async () => {
-  pg = new PGlite(); await pg.exec('create role anon; create role authenticated; grant usage on schema public to anon, authenticated;');
+  pg = new PGlite(); await pg.exec('create role anon; create role authenticated; create role service_role; grant usage on schema public to anon, authenticated;');
   const sql = await fsp.readFile(new URL('../supabase/schema.sql', import.meta.url), 'utf8'); await pg.exec(sql); await pg.exec(sql);        // ແລ່ນຊ້ຳໄດ້
   srv = http.createServer(async (req, res) => {                         // PostgREST ຈຳລອງ: ແລ່ນໃນນາມ role anon
     let b = ''; for await (const c of req) b += c; const fn = req.url.split('/').pop(), a = JSON.parse(b);

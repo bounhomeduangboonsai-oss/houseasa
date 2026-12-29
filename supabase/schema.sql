@@ -60,8 +60,16 @@ end $$;
 create or replace function public.hs_migrated(note text) returns void language plpgsql security definer set search_path = '' as $$
 begin perform houseasa.guard(); insert into houseasa.state (key, val) values ('migrated', note) on conflict (key) do nothing; end $$;
 
+-- ທາງເຂົ້າຜ່ານ Edge Function "houseasa": ກຸນແຈສຸ່ມທີ່ມີແຕ່ເຊີບເວີ ແລະ function ນັ້ນອ່ານໄດ້
+insert into houseasa.state (key, val) values ('gateway', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')) on conflict (key) do nothing;
+create or replace function public.hs_gateway() returns text language plpgsql stable security definer set search_path = '' as $$
+begin perform houseasa.guard(); return (select val from houseasa.state where key = 'gateway'); end $$;
+create or replace function public.hs_gateway_edge() returns text language sql stable security definer set search_path = '' as $$ select val from houseasa.state where key = 'gateway' $$;
+revoke all on function public.hs_gateway_edge() from public, anon, authenticated;
+grant execute on function public.hs_gateway_edge() to service_role;
+
 do $$ declare f text; begin
-  foreach f in array array['hs_state()', 'hs_list(text,text,int)', 'hs_get(text,text)', 'hs_create(text,text,jsonb,text)', 'hs_update(text,text,jsonb,text)', 'hs_remove(text,text)', 'hs_import(jsonb)', 'hs_migrated(text)'] loop
+  foreach f in array array['hs_state()', 'hs_list(text,text,int)', 'hs_get(text,text)', 'hs_create(text,text,jsonb,text)', 'hs_update(text,text,jsonb,text)', 'hs_remove(text,text)', 'hs_import(jsonb)', 'hs_migrated(text)', 'hs_gateway()'] loop
     execute format('revoke all on function public.%s from public, authenticated', f);
     execute format('grant execute on function public.%s to anon', f);
   end loop;

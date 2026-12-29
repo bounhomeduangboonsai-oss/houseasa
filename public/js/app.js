@@ -4,6 +4,7 @@ import { createNoticeViews, noticeCard } from './notices.js';
 import { drawCertificate, longDay } from './certificate.js';
 import { recorder, player, voiceTake, resetVoice, toggleRecord, dropTake, play, canRecord } from './voice.js';
 import { base, SITE } from './route.js';
+import { HOSTS, testNetwork } from './nettest.js';
 import { enablePush, disablePush, pushState, isNative, iosBrowser } from './push.js';
 
 const root = $('#root');
@@ -97,14 +98,18 @@ const appSocial = (s, link = true) => html`<section aria-labelledby="h-app"><h2 
   <div class="bar"><button type="button" class="quiet ${s.liked ? 'on' : ''}" id="app-like" data-do="app-like" aria-pressed="${String(s.liked)}">${icon('heart', s.liked ? 'fill' : '')}ໄລແອັບນີ້</button>
   ${link && html`<a class="quiet" href="#/feedback">${icon('chat')}ຄຳຄິດເຫັນ</a>`}<button type="button" class="quiet" data-do="app-share">${icon('share')}ແຊແອັບ</button></div></section>`;
 const socialNow = () => api('GET', '/social', undefined, { quiet: true }).catch(() => null);
+const nettest = () => ({ title: 'ກວດການເຊື່ອມຕໍ່', body: html`${back(S.me ? '#/me' : '#/login', 'ກັບຄືນ')}<h1 tabindex="-1">ກວດການເຊື່ອມຕໍ່</h1>
+  <p>ກວດວ່າເຄືອຂ່າຍທີ່ທ່ານໃຊ້ຢູ່ ເປີດທີ່ຢູ່ໃດໄດ້ແດ່. ຜົນຈະສົ່ງໃຫ້ທີມງານ ເພື່ອແກ້ບັນຫາການເຂົ້າແອັບ. ບໍ່ມີຂໍ້ມູນສ່ວນຕົວ.</p>
+  <button type="button" class="btn primary big" data-do="nettest">ເລີ່ມກວດ</button><div id="net" role="status"></div>` });
 const guest = {
+  nettest,
   verify: verifyView,
   async login() {
     return { title: 'ເຂົ້າສູ່ລະບົບ', body: html`<form class="stack" data-form="login"><h1 tabindex="-1">ເຂົ້າສູ່ລະບົບ</h1>
       ${field('username', 'ຊື່ຜູ້ໃຊ້', { autocomplete: 'username', autocapitalize: 'none' })}${field('password', 'ລະຫັດຜ່ານ', { type: 'password', autocomplete: 'current-password' })}
       <p class="form-error" role="alert"></p><button class="btn primary big">ເຂົ້າສູ່ລະບົບ</button>
       <p class="center">ຍັງບໍ່ມີບັນຊີ? <a href="#/register">ສະໝັກສະມາຊິກ</a></p><p class="center"><a href="#/notices">ເບິ່ງປະກາດຈາກອົງກອນ</a></p>
-      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p></form>${iosGuide()}${publicTotals()}${projectInfo()}<div id="help"></div>`,
+      <p class="center soft">ລືມລະຫັດຜ່ານ? ຕິດຕໍ່ຜູ້ດູແລ ເພື່ອຕັ້ງລະຫັດໃໝ່</p><p class="center"><a class="soft" href="#/nettest">ກວດການເຊື່ອມຕໍ່</a></p></form>${iosGuide()}${publicTotals()}${projectInfo()}<div id="help"></div>`,
     after: () => showContacts($('#help')) };
   },
   async register() {
@@ -249,6 +254,7 @@ const views = {
       <section aria-labelledby="h-cm"><h2 id="h-cm">ຄຳຄິດເຫັນ</h2><div id="comments">${commentList(list)}</div>
       <form class="stack" data-form="comment" data-id="${id}">${field('text', 'ຂຽນຄຳຄິດເຫັນ', { type: 'textarea', rows: 2, maxlength: 500 })}<p class="form-error" role="alert"></p><button class="btn primary">ສົ່ງຄຳຄິດເຫັນ</button></form></section>` };
   },
+  nettest,
   async feedback() {
     const [s, list] = await Promise.all([api('GET', '/social'), api('GET', '/posts/0/comments')]);
     return { title: 'ຄຳຄິດເຫັນຕໍ່ແອັບ', comments: '0', body: html`${back('#/home', 'ໜ້າຫຼັກ')}<h1 tabindex="-1">ຄຳຄິດເຫັນຕໍ່ແອັບ</h1><p class="soft">ບອກວ່າມັກຫຍັງ ຫຼື ຢາກໃຫ້ປັບປຸງຫຍັງ. ສະມາຊິກທຸກຄົນຈະເຫັນຊື່ ແລະ ຄຳຄິດເຫັນຂອງທ່ານ.</p>
@@ -264,7 +270,7 @@ const views = {
       ${!org() && html`<dl class="facts two"><div><dt>ຄະແນນ</dt><dd>${stars(m.rating)}</dd></div><div><dt>${volunteer() ? 'ຊ່ວຍສຳເລັດ' : 'ໄດ້ຮັບການຊ່ວຍ'}</dt><dd>${m.helpCount} ຄັ້ງ</dd></div></dl>`}
       ${iosGuide()}<ul class="menu"><li><div class="menu-row">${icon('bell')}<span>ແຈ້ງເຕືອນ<span class="soft">${say}</span></span>${push === 'off' && html`<button type="button" class="btn small" data-do="push-on">ເປີດ</button>`}${push === 'on' && !isNative() && html`<button type="button" class="btn small" data-do="push-off">ປິດ</button>`}${push === 'on' && isNative() && html`<button type="button" class="btn small" data-do="push-settings">ຕັ້ງຄ່າ</button>`}</div></li>
         ${S.installer && html`<li><button type="button" data-do="install">${icon('download')}<span>ຕິດຕັ້ງແອັບໃນໜ້າຈໍຫຼັກ</span></button></li>`}
-        ${volunteer() && row('#/service', 'clock', 'ຊົ່ວໂມງອາສາ ແລະ ໃບຢັ້ງຢືນ')}${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/document', 'shield', (org() ? 'ໃບອະນຸຍາດອົງກອນ: ' : 'ເອກະສານອ້າງອີງ: ') + DOC_STATUS[m.documentStatus])}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}
+        ${volunteer() && row('#/service', 'clock', 'ຊົ່ວໂມງອາສາ ແລະ ໃບຢັ້ງຢືນ')}${row('#/edit', 'edit', 'ແກ້ໄຂໂປຣໄຟລ໌')}${row('#/document', 'shield', (org() ? 'ໃບອະນຸຍາດອົງກອນ: ' : 'ເອກະສານອ້າງອີງ: ') + DOC_STATUS[m.documentStatus])}${row('#/password', 'key', 'ປ່ຽນລະຫັດຜ່ານ')}${row('#/about', 'info', 'ກ່ຽວກັບໂຄງການ ແລະ ຕິດຕໍ່')}${row('#/nettest', 'link', 'ກວດການເຊື່ອມຕໍ່')}
         <li><button type="button" data-do="logout">${icon('logout')}<span>ອອກຈາກລະບົບ</span></button></li></ul>
       <p class="center"><a class="soft" href="#/delete">ລຶບບັນຊີຂອງຂ້ອຍ</a></p><p class="center soft">${S.config.settings.FooterText}</p>` };
   },
@@ -472,6 +478,12 @@ const actions = {
     if (!await ask({ title: 'ຍົກເລີກຄຳຂໍນີ້ບໍ?', text: 'ຍົກເລີກແລ້ວກູ້ຄືນບໍ່ໄດ້. ຖ້າມີອາສາສະໝັກຮັບແລ້ວ ລາວຈະໄດ້ຮັບແຈ້ງ.', yes: 'ຍົກເລີກຄຳຂໍ', danger: true })) return;
     await busy(b, async () => { await api('POST', `/requests/${b.dataset.id}/cancel`); toast('ຍົກເລີກຄຳຂໍແລ້ວ'); go('#/requests'); });
   },
+  nettest: (b) => busy(b, async () => {
+    const out = $('#net'); out.innerHTML = html`<p>ກຳລັງກວດ. ລໍຖ້າບໍ່ເກີນ 15 ວິນາທີ…</p>`;
+    const r = await testNetwork(), ok = Object.values(r).filter(Boolean).length;
+    const sent = await api('POST', '/nettest', { r, app: isNative() }, { quiet: true }).then(() => true, () => false);
+    out.innerHTML = html`<h2>ຜົນ: ເປີດໄດ້ ${ok} ໃນ ${Object.keys(r).length}</h2><p>${sent ? 'ສົ່ງຜົນໃຫ້ທີມງານແລ້ວ. ປ່ຽນຊິມ ຫຼື Wi-Fi ແລ້ວກົດ ເລີ່ມກວດ ອີກ.' : 'ສົ່ງຜົນບໍ່ໄດ້. ກະລຸນາຖ່າຍຮູບໜ້ານີ້ສົ່ງໃຫ້ທີມງານ.'}</p><ul class="menu">${Object.entries(r).map(([k, ms]) => html`<li><div class="menu-row"><span>${HOSTS[k][0]}<span class="soft">${HOSTS[k][1]}</span></span><strong>${ms ? 'ໄດ້' : 'ບໍ່ໄດ້'}</strong></div></li>`)}</ul>`;
+  }),
   'app-like': async (b) => {
     if (b.dataset.busy) return; b.dataset.busy = '1'; const liked = b.getAttribute('aria-pressed') !== 'true';
     try { await api('PUT', '/posts/0/like', { liked }); await reTotal(); toast(liked ? 'ຂອບໃຈທີ່ໄລແອັບ ເຮົາອາສາ' : 'ຖອນໄລແລ້ວ'); } catch (e) { fail(e); } delete b.dataset.busy;

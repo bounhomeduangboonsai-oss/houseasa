@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import compression from 'compression';
 import { AppError, bad, notFound, tooMany } from './lib/errors.js';
 import { CODES } from '../public/js/regions.js';
+import { HOSTS } from '../public/js/nettest.js';
 import { MAX_DOC } from './lib/files.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -22,7 +23,7 @@ export function createApp(ctx) {
   app.set('trust proxy', cfg.trustProxy);
   app.use(helmet({
     contentSecurityPolicy: { useDefaults: false, directives: {
-      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'", ...ROUTES],
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], connectSrc: ["'self'", ...ROUTES, ...Object.values(HOSTS).map(([, h]) => 'https://' + h)],
       imgSrc: ["'self'", 'data:', 'blob:', ...ROUTES, 'https://drive.google.com', 'https://*.googleusercontent.com'], mediaSrc: ["'self'", 'blob:', ...ROUTES],
       workerSrc: ["'self'"], manifestSrc: ["'self'"], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"]
     } },
@@ -82,6 +83,14 @@ export function createApp(ctx) {
   api.post('/auth/login', h((req) => users.login(req.body, ip(req))));
 
   api.get('/certificates/:code', h((req) => { if (limiter.hit('cert:' + ip(req), 3600000) > 100) throw tooMany(); return impact.verify(req.params.code); }));
+
+  // ຜົນກວດເຄືອຂ່າຍ (#/nettest): ບັນທຶກສະເພາະເຄືອຂ່າຍ /24 ແລະ ທີ່ຢູ່ທີ່ເປີດໄດ້
+  api.post('/nettest', h((req) => {
+    if (limiter.hit('net:' + ip(req), 3600000) > 60) throw tooMany();
+    const r = req.body?.r; if (!r || typeof r !== 'object') throw bad('ຂໍ້ມູນບໍ່ຖືກຕ້ອງ');
+    const ok = Object.keys(HOSTS).filter((k) => Number(r[k]) > 0), no = Object.keys(HOSTS).filter((k) => !(Number(r[k]) > 0));
+    log.info('nettest', `${String(ip(req)).split('.').slice(0, 3).join('.')} ${req.body.app === true ? 'app' : 'web'} ໄດ້: ${ok.join(' ') || '-'} | ບໍ່ໄດ້: ${no.join(' ') || '-'}`);
+  }));
 
   // ປະກາດຂອງອົງກອນ: ເບິ່ງໄດ້ໂດຍບໍ່ຕ້ອງເຂົ້າລະບົບ ເພື່ອແຊໃຫ້ຄົນນອກໄດ້
   const guest = async (req) => (bearer(req) ? users.authenticate(bearer(req)) : null);

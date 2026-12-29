@@ -491,6 +491,10 @@ test('Firebase Hosting: ເອົາຂຶ້ນສະເພາະເມື່�
   const n = calls.length; assert.equal((await go()).changed, false); assert.equal(calls.length, n + 1);
   for (const f of ['index.html', 'style.css', 'wake.js']) assert.equal(await fs.readFile(dir + '/info/' + f, 'utf8'), await fs.readFile(dir + '/../site/' + f, 'utf8'));
 });
+test('ກວດເຄືອຂ່າຍ', async () => {
+  await ok('POST', '/nettest', { body: { r: { supabase: 120, webapp: 0, bad: 5 }, app: true } });
+  assert.equal((await call('POST', '/nettest', { body: { r: 'x' } })).status, 400);
+});
 test('CORS ສະເພາະເວັບຂອງເຮົາ', async () => {
   const o = (origin) => fetch(base + '/api/config', { method: 'OPTIONS', headers: { origin } });
   assert.equal((await o('https://house-asa.web.app')).headers.get('access-control-allow-origin'), 'https://house-asa.web.app');
